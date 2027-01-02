@@ -1609,6 +1609,22 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
+    if (rule->isToConcaveCornerValid()) {
+      logger_->warn(utl::DRT,
+                    408,
+                    "Unsupported LEF58_SPACING rule with option "
+                    "TOCONCAVECORNER for layer {}.",
+                    layer->getName());
+      continue;
+    }
+    if (rule->isToNotchLengthValid()) {
+      logger_->warn(utl::DRT,
+                    409,
+                    "Unsupported LEF58_SPACING rule with option TONOTCHLENGTH "
+                    "for layer {}.",
+                    layer->getName());
+      continue;
+    }
     auto con = std::make_unique<frLef58SpacingEndOfLineConstraint>();
     con->setEol(
         rule->getEolSpace(), rule->getEolWidth(), rule->isExactWidthValid());
