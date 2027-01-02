@@ -1170,10 +1170,7 @@ void FlexPA::filterMultipleAPAccesses(
                     pin,
                     inst_term);
     if (is_std_cell_pin) {
-      has_access |= ((layer_num <= router_cfg_->VIA_ACCESS_LAYERNUM
-                      && ap->hasAccess(frDirEnum::U))
-                     || (layer_num > router_cfg_->VIA_ACCESS_LAYERNUM
-                         && ap->hasAccess()));
+      has_access |= ap->hasAccess(frDirEnum::U);
     } else {
       has_access |= ap->hasAccess();
     }
