@@ -148,6 +148,10 @@ class dbInsertBuffer
   void connect(dbObject* obj, dbNet* net);
   void connect(dbObject* obj, dbModNet* net);
   void ensureFlatNetConnection(dbObject* driver, dbObject* load);
+  // Gives the flat net of the driver the name of the hierarchical net of
+  // the driver, or of the load, unless it has the name of a hierarchical
+  // net that one of its pins is on.
+  void matchFlatNetName(dbObject* driver, dbObject* load);
   void connectSameModule(dbObject* driver, dbObject* load);
   // The leaf pins that the net inside the module of mod_pin leads to.
   void leafTermsBelow(const dbModITerm* mod_pin,
@@ -187,6 +191,19 @@ class dbInsertBuffer
                     dbIoType io_type,
                     const char* suffix,
                     dbNet* corresponding_flat_net = nullptr);
+  // The hierarchical nets in ancestor that mod_net of mod leads up to,
+  // through the ports of the modules between them.  Empty when it does not
+  // reach ancestor.
+  static odb::PtrSet<dbModNet> hierNetsAbove(dbModNet* mod_net,
+                                             const dbModule* mod,
+                                             const dbModule* ancestor);
+  // True when the hierarchical nets of the driver and the load lead up to
+  // one hierarchical net in lca.
+  bool meetInHierarchy(const dbObject* driver,
+                       const dbModule* driver_mod,
+                       const dbObject* load,
+                       const dbModule* load_mod,
+                       const dbModule* lca) const;
   // Connects the load to the hierarchical net that the driver already
   // reaches in the module of the load, or in the nearest module above it
   // below lca.  Only a net reached from the driver through the pins of the
@@ -246,7 +263,9 @@ class dbInsertBuffer
                                     const dbMaster* buffer_master) const;
   dbModule* validateLoadPinsAndFindLCA(const odb::PtrSet<dbObject>& load_pins,
                                        bool loads_on_diff_nets) const;
-  void createNewFlatAndHierNets(const odb::PtrSet<dbObject>& load_pins);
+  // Creates the net of the pins that move to the other side of the buffer,
+  // with its hierarchical net in a design with hierarchy.
+  void createNewFlatAndHierNets(const odb::PtrSet<dbObject>& connected_terms);
   void rewireBufferLoadPins(const odb::PtrSet<dbObject>& load_pins);
   void setBufferAttributes(dbInst* buffer_inst);
   void validateBufferMaster() const;
@@ -261,7 +280,8 @@ class dbInsertBuffer
   void dlogDifferentDbNet(const dbNet* net) const;
   void dlogLCAModule(const dbModule* target_module) const;
   void dlogDumpNets(const odb::PtrSet<dbNet>& other_dbnets) const;
-  void dlogCreatingNewHierNet(const char* base_name) const;
+  void dlogCreatingNewHierNet(const dbModule* module,
+                              const dbNet* flat_net) const;
   void dlogConnectedBufferInputFlat() const;
   void dlogConnectedBufferInputHier(const dbModNet* orig_mod_net) const;
   void dlogConnectedBufferInputViaHierConnect(const dbObject* drvr_term) const;

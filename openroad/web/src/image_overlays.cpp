@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 #include "dbDescriptors.h"
 #include "odb/db.h"
@@ -28,6 +29,38 @@ ImageOverlays buildImageOverlays(ScriptView::Frame frame)
     overlays.legends.emplace_back(
         [heat_map = frame.heat_map](Painter& painter) {
           paintHeatMapLegend(*heat_map, painter);
+        });
+  }
+
+  // RenderThread::draw: the renderers' drawLayer for each visible layer, then
+  // their drawObjects, under the selection, each judging its own controls by
+  // the image's options.  Unlike Qt, every drawLayer lands above all the
+  // layers' shapes.  The heat maps' renderers are left out: the image's heat
+  // map is drawn above.  With a Qt window open, Qt draws the renderers.
+  if (frame.draw_renderers) {
+    overlays.passes.emplace_back(
+        [controls = std::move(frame.renderer_controls),
+         layers = std::move(frame.renderer_layers)](Painter& painter) {
+          const ScriptView::ImageRendererControls scope(controls.get());
+          Gui* gui = Gui::get();
+          std::vector<Renderer*> renderers;
+          for (Renderer* renderer : gui->renderers()) {
+            if (!gui->isHeatMapRenderer(renderer)) {
+              renderers.push_back(renderer);
+            }
+          }
+          for (odb::dbTechLayer* layer : layers) {
+            for (Renderer* renderer : renderers) {
+              painter.saveState();
+              renderer->drawLayer(layer, painter);
+              painter.restoreState();
+            }
+          }
+          for (Renderer* renderer : renderers) {
+            painter.saveState();
+            renderer->drawObjects(painter);
+            painter.restoreState();
+          }
         });
   }
 

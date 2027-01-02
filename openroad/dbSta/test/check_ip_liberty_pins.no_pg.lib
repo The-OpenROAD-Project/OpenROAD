@@ -1,0 +1,12 @@
+library (supply_omitted) {
+  delay_model : table_lookup;
+  capacitive_load_unit (1,pf);
+  current_unit : "1A";
+  pulling_resistance_unit : "1kohm";
+  time_unit : "1ns";
+  voltage_unit : "1V";
+
+  cell (lef_lib_supply_mismatch) {
+    area : 1;
+  }
+}

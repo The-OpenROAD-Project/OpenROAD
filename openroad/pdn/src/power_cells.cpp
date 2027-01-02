@@ -394,9 +394,14 @@ void GridSwitchedPower::updateControlNetworkDAISY(const bool order_by_x)
   auto get_next_ack = [this](const std::string& inst_name) {
     std::string net_name
         = inst_name + "_" + cell_->getAcknowledgePin()->getName();
-    auto* ack = odb::dbNet::create(grid_->getBlock(), net_name.c_str());
+    odb::dbBlock* block = grid_->getBlock();
+    auto* ack = odb::dbNet::create(block, net_name.c_str());
     if (ack == nullptr) {
-      return grid_->getBlock()->findNet(net_name.c_str());
+      return block->findNet(net_name.c_str());
+    }
+    // The power switches are in the top module, and so is the net.
+    if (block->getDb()->hasHierarchy()) {
+      odb::dbModNet::create(block->getTopModule(), ack);
     }
     return ack;
   };

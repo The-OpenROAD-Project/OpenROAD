@@ -43,6 +43,7 @@
 #include "distributed/frArchive.h"
 #include "dr/AbstractDRGraphics.h"
 #include "dr/FlexDR_conn.h"
+#include "drc/RuleType.h"
 #include "drt/TritonRoute.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -674,10 +675,10 @@ void FlexDR::reportIterationViolations() const
              {"Lef58CutSpacingTable", "CutSpcTbl"},
              {"Lef58EolKeepOut", "eolKeepOut"}};
       for (const auto& marker : getDesign()->getTopBlock()->getMarkers()) {
-        if (!marker->getConstraint()) {
+        if (!marker->hasRule()) {
           continue;
         }
-        auto type = marker->getConstraint()->getViolName();
+        std::string type(marker->getViolationName());
         if (relabel.find(type) != relabel.end()) {
           type = relabel.at(type);
         }
@@ -2007,7 +2008,7 @@ void FlexDR::fixMaxSpacing()
     marker->setBBox(via->getBBox());
     auto layer = getTech()->getLayer(via->getViaDef()->getCutLayerNum());
     marker->setLayerNum(layer->getLayerNum());
-    marker->setConstraint(layer->getLef58MaxSpacingConstraints().at(0));
+    marker->setType(drc::RuleType::kLef58MaxSpacing);
     marker->addSrc(via->getNet());
     marker->addVictim(
         via->getNet(),

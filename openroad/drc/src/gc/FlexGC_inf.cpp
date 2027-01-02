@@ -102,8 +102,8 @@ void FlexGCWorker::Impl::checkOrthRectsMetSpcTblInf(
                       gtl::yh(markerRect));
         marker->setBBox(box);
         marker->setLayerNum(lNum);
-        marker->setConstraint(
-            getTech()->getLayer(lNum)->getSpacingTableInfluence());
+        setConstraint(*marker,
+                      getTech()->getLayer(lNum)->getSpacingTableInfluence());
         marker->addSrc(rects[i]->getNet()->getOwner());
         marker->addVictim(rects[i]->getNet()->getOwner(),
                           std::make_tuple(lNum,

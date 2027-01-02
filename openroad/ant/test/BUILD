@@ -68,6 +68,7 @@ py_test(
         "ant_check.lef",
     ],
     main = "ant_api.py",
+    tags = ["py"],
     deps = ["//python/openroad:openroadpy"],
 )
 
@@ -162,6 +163,20 @@ cc_test(
         "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestPolygon",
+    size = "small",
+    srcs = ["cpp/TestPolygon.cpp"],
+    deps = [
+        "//openroad/ant",
+        "//openroad/ant:ant_internal",
+        "//openroad/odb/src/db",
+        "@boost.polygon",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

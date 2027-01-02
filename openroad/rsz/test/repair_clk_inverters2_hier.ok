@@ -66,8 +66,8 @@ module regs (clk_n,
  output q1;
  output q2;
 
- wire net_1;
  wire net_2;
+ wire net_1;
 
  INV_X1 c1_1 (.A(clk_n),
     .ZN(net_1));

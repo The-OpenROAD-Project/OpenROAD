@@ -6,8 +6,9 @@
 [WARNING ODB-0050] SanityCheck: dbNet 's1/nodrv' has no driver.
 [WARNING ODB-0051] SanityCheck: dbNet 's1/nodrv' is dangling. It has less than 2 connections (# of ITerms = 1, # of BTerms = 0).
 --- after cutting a hierarchical net off from its flat net: error
+[WARNING ODB-0583] SanityCheck: dbNet 's1/nodrv' has pins and no dbModNet.  Its first pin is 's1/b2/A'.
 [WARNING ORD-2067] SanityCheck: Flat net 's1/nodrv' has a name collision with a ModNet or ModBTerm in module 'sub'.
-[ERROR ORD-2066] SanityCheck: the hierarchy consistency rules are violated (1 warnings).
+[ERROR ORD-2066] SanityCheck: the hierarchy consistency rules are violated (2 warnings).
 status 1
 ORD-2066
 --- after connecting it again: nothing fails
@@ -86,7 +87,8 @@ dbModNet: s1/a (id=3)
   ITerms (0):
   BTerms (0):
 --------------------------------------------------
+[WARNING ODB-0583] SanityCheck: dbNet 's1/nodrv' has pins and no dbModNet.  Its first pin is 's1/b2/A'.
 [WARNING ORD-2067] SanityCheck: Flat net 's1/nodrv' has a name collision with a ModNet or ModBTerm in module 'sub'.
-[ERROR ORD-2066] SanityCheck: the hierarchy consistency rules are violated (3 warnings).
+[ERROR ORD-2066] SanityCheck: the hierarchy consistency rules are violated (4 warnings).
 status 1
 ORD-2066

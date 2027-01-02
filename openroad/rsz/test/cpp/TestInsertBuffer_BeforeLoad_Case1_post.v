@@ -1,9 +1,9 @@
 module top (load_output);
  output load_output;
 
- wire net;
- wire net1;
  wire net3;
+ wire net1;
+ wire net;
 
  BUF_X4 buf1 (.A(net),
     .Z(net1));

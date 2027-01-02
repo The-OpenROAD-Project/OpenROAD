@@ -434,6 +434,18 @@ cc_test(
 )
 
 cc_test(
+    name = "TestMaze2DScratch",
+    size = "small",
+    srcs = ["cpp/TestMaze2DScratch.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestMaze3D",
     size = "small",
     srcs = ["cpp/TestMaze3D.cpp"],
@@ -494,12 +506,18 @@ cc_test(
     srcs = ["cpp/TestGlobalRouter.cpp"],
     data = [":test_resources"],
     deps = [
+        "//openroad/ant",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/dpl",
+        "//openroad/est",
         "//openroad/grt",
+        "//openroad/grt:groute",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/sta:opensta_lib",
+        "//openroad/stt",
+        "//openroad/tst",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",

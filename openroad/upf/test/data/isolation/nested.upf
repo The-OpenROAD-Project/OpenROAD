@@ -1,0 +1,37 @@
+create_power_domain PD_TOP \
+  -elements {.}
+
+create_power_domain PD_P \
+  -elements {p}
+
+create_power_domain PD_C \
+  -elements {p/c}
+
+create_logic_port p_iso_control
+create_logic_port c_iso_control
+
+set_isolation iso_p \
+  -domain PD_P \
+  -applies_to both \
+  -clamp_value 0 \
+  -isolation_signal p_iso_control \
+  -isolation_sense low \
+  -location parent
+
+set_isolation iso_c \
+  -domain PD_C \
+  -applies_to both \
+  -clamp_value 0 \
+  -isolation_signal c_iso_control \
+  -isolation_sense low \
+  -location parent
+
+use_interface_cell PD_P \
+  -domain PD_P \
+  -strategy iso_p \
+  -lib_cells {sky130_fd_sc_hd__lpflow_inputiso0n_1}
+
+use_interface_cell PD_C \
+  -domain PD_C \
+  -strategy iso_c \
+  -lib_cells {sky130_fd_sc_hd__lpflow_inputiso0n_1}

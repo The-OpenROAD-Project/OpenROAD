@@ -56,6 +56,9 @@
 #include "odb/lefout.h"
 #include "openroad/dst/Distributed.h"
 #include "openroad/dst/MakeDistributed.h"
+#include "openroad/pex/MakePex.h"
+#include "openroad/pex/Pex.h"
+#include "openroad/upf/MakeUpf.h"
 #include "ord/InitOpenRoad.hh"
 #include "ord/Version.hh"
 #include "pad/MakeICeWall.h"
@@ -63,8 +66,6 @@
 #include "par/PartitionMgr.h"
 #include "pdn/MakePdnGen.hh"
 #include "pdn/PdnGen.hh"
-#include "pex/MakePex.h"
-#include "pex/Pex.h"
 #include "ppl/IOPlacer.h"
 #include "ppl/MakeIoplacer.h"
 #include "psm/MakePDNSim.hh"
@@ -85,7 +86,6 @@
 #include "tap/tapcell.h"
 #include "tcl.h"
 #include "tclDecls.h"
-#include "upf/MakeUpf.h"
 #include "utl/ExceptionMaskGuard.h"
 #include "utl/Logger.h"
 #include "utl/MakeLogger.h"
@@ -654,7 +654,6 @@ void OpenRoad::linkDesign(const char* design_name,
     delete verilog_reader_;
     verilog_reader_ = nullptr;
     verilog_network_->setLinkFunc(nullptr);
-    verilog_network_->deleteTopInstance();
   }
 
   if (hierarchy) {

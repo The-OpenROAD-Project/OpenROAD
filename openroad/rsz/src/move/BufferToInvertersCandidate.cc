@@ -204,8 +204,8 @@ MoveResult BufferToInvertersCandidate::apply()
 
   // Re-attach hierarchical (mod) nets on the endpoints so write_verilog and
   // hierarchical STA see the same connectivity the original buffer had.
-  // The mid net is purely local between the two inverters, so it needs no
-  // modnet.
+  // The mid net is local to the two inverters, and makeNet() gave it its
+  // hierarchical net.
   if (input_hier_db_net != nullptr) {
     if (sta::Pin* inv1_in_pin = db_network->findPin(inv1, inv_in_port)) {
       if (odb::dbITerm* inv1_in_iterm = db_network->flatPin(inv1_in_pin)) {

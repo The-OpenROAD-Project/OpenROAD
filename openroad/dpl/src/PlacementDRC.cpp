@@ -56,10 +56,11 @@ odb::Rect transformEdgeRect(const odb::Rect& edge_rect,
   transform.apply(result);
   return result;
 }
-odb::Rect getQueryRect(const odb::Rect& edge_box, const int spc)
+static odb::Rect getQueryRect(const odb::Rect& edge_box,
+                              const int spc,
+                              const bool is_vertical_edge)
 {
   odb::Rect query_rect(edge_box);
-  bool is_vertical_edge = edge_box.getDir() == odb::vertical;
   if (is_vertical_edge) {
     // vertical edge
     query_rect = query_rect.bloat(spc, odb::Orientation2D::Horizontal);
@@ -68,6 +69,41 @@ odb::Rect getQueryRect(const odb::Rect& edge_box, const int spc)
     query_rect = query_rect.bloat(spc, odb::Orientation2D::Vertical);
   }
   return query_rect;
+}
+// True if edge2 faces edge1: it points the opposite way and lies on the
+// outward side of edge1, so the cells are side by side, not back to back.
+//
+//   rule: EDGETYPE E E 3 sites, E on the LEFT side of both cells
+//
+//   x=2       x=4       x=6
+//   +---------+---------+
+//   |E<  A    |E<  B    |      E< : type E edge, pointing left
+//   +---------+---------+
+//   |<------->|                A.E and B.E both point left, back to
+//     2 sites                  back: not facing, so not checked.
+//
+// An E edge on the RIGHT side of A would face the LEFT edge of B, at
+// distance 0, and that pair is checked.
+static bool isFacing(const odb::dbMasterEdgeType::EdgeDir dir1,
+                     const odb::Rect& edge1_box,
+                     const odb::dbMasterEdgeType::EdgeDir dir2,
+                     const odb::Rect& edge2_box)
+{
+  switch (dir1) {
+    case odb::dbMasterEdgeType::RIGHT:
+      return dir2 == odb::dbMasterEdgeType::LEFT
+             && edge1_box.xMax() <= edge2_box.xMin();
+    case odb::dbMasterEdgeType::LEFT:
+      return dir2 == odb::dbMasterEdgeType::RIGHT
+             && edge2_box.xMax() <= edge1_box.xMin();
+    case odb::dbMasterEdgeType::TOP:
+      return dir2 == odb::dbMasterEdgeType::BOTTOM
+             && edge1_box.yMax() <= edge2_box.yMin();
+    case odb::dbMasterEdgeType::BOTTOM:
+      return dir2 == odb::dbMasterEdgeType::TOP
+             && edge2_box.yMax() <= edge1_box.yMin();
+  }
+  return false;
 }
 };  // namespace cell_edges
 
@@ -930,8 +966,11 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
                   + 1;  // +1 to account for EXACT rules
     odb::Rect edge1_box = edge1.getBBox();
     edge1_box.moveDelta(x_real.v, y_real.v);
-    bool is_vertical_edge = edge1_box.getDir() == odb::vertical;
-    odb::Rect query_rect = cell_edges::getQueryRect(edge1_box, max_spc);
+    const odb::dbMasterEdgeType::EdgeDir dir1 = edge1.getEdgeDir();
+    const bool is_vertical_edge = dir1 == odb::dbMasterEdgeType::LEFT
+                                  || dir1 == odb::dbMasterEdgeType::RIGHT;
+    odb::Rect query_rect
+        = cell_edges::getQueryRect(edge1_box, max_spc, is_vertical_edge);
     GridX xMin = grid_->gridX(DbuX(query_rect.xMin()));
     GridX xMax = grid_->gridEndX(DbuX(query_rect.xMax()));
     GridY yMin = grid_->gridEndY(DbuY(query_rect.yMin())) - 1;
@@ -984,8 +1023,8 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
           int spc = spc_entry.spc;
           odb::Rect edge2_box = edge2.getBBox();
           edge2_box.moveDelta(cell2->getLeft().v, cell2->getBottom().v);
-          if (edge1_box.getDir() != edge2_box.getDir()) {
-            // Skip if edges are not parallel.
+          if (!cell_edges::isFacing(
+                  dir1, edge1_box, edge2.getEdgeDir(), edge2_box)) {
             continue;
           }
           if (!query_rect.overlaps(edge2_box)) {
@@ -996,6 +1035,9 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
           // Generalized intersection between the two edges.
           test_rect.merge(edge2_box);
           int dist = is_vertical_edge ? test_rect.dx() : test_rect.dy();
+          if (dist == 0 && spc_entry.except_abutted) {
+            continue;
+          }
           if (spc_entry.is_exact) {
             if (dist == spc) {
               // Violation only if the distance between the edges is exactly the

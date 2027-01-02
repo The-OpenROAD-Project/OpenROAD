@@ -8,11 +8,11 @@
 #include <utility>
 #include <vector>
 
-#include "Index.h"
-#include "Surroundings.h"
 #include "gtest/gtest.h"
 #include "odb/geom.h"
 #include "odb/isotropy.h"
+#include "openroad/pex/Index.h"
+#include "openroad/pex/Surroundings.h"
 
 namespace pex {
 namespace {

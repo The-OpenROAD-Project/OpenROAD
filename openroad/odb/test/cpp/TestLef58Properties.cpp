@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1435,6 +1436,91 @@ END LIBRARY
   ASSERT_NE(v3, nullptr);
   EXPECT_EQ(v3->getTechLayerCutSpacingTableDefRules().size(), 0);
   EXPECT_EQ(logger_.getWarningCount(), 1);
+}
+
+TEST_F(Fixture, Lef58SpacingEolValidFlags)
+{
+  const std::filesystem::path lef_path
+      = std::filesystem::path(testing::TempDir())
+        / "lef58_spacing_eol_valid_flags.lef";
+  {
+    std::ofstream out(lef_path);
+    out << R"(
+VERSION 5.8 ;
+UNITS
+  DATABASE MICRONS 2000 ;
+END UNITS
+PROPERTYDEFINITIONS
+  LAYER LEF58_SPACING STRING ;
+END PROPERTYDEFINITIONS
+LAYER metal1
+  TYPE ROUTING ;
+  DIRECTION HORIZONTAL ;
+  PITCH 0.2 ;
+  PROPERTY LEF58_SPACING "SPACING 0.1 ENDOFLINE 0.12 WITHIN 0.05 0.08 ENDTOEND 0.15 0.18 0.20 ;" ;
+  PROPERTY LEF58_SPACING "SPACING 0.1 ENDOFLINE 0.12 WITHIN 0.05 ;" ;
+  PROPERTY LEF58_SPACING "SPACING 0.1 ENDOFLINE 0.12 TOCONCAVECORNER MINADJACENTLENGTH 0.10 0.20 ;" ;
+  PROPERTY LEF58_SPACING "SPACING 0.1 ENDOFLINE 0.12 TOCONCAVECORNER MINADJACENTLENGTH 0.10 ;" ;
+END metal1
+END LIBRARY
+)";
+  }
+
+  lefin reader(db_.get(), &logger_, /*ignore_non_routing_layers=*/false);
+  ASSERT_NE(reader.createTech("tech", lef_path.c_str()), nullptr);
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  auto check_rules = [](dbDatabase* db) {
+    dbTechLayer* layer = db->getTech()->findLayer("metal1");
+    ASSERT_NE(layer, nullptr);
+    auto rules = layer->getTechLayerSpacingEolRules();
+    ASSERT_EQ(rules.size(), 4);
+
+    auto it = rules.begin();
+    {
+      dbTechLayerSpacingEolRule* r = *it++;
+      EXPECT_TRUE(r->isWithinValid());
+      EXPECT_EQ(r->getEolWithin(), 100);
+      EXPECT_TRUE(r->isWrongDirWithinValid());
+      EXPECT_EQ(r->getWrongDirWithin(), 160);
+      EXPECT_TRUE(r->isEndToEndValid());
+      EXPECT_EQ(r->getEndToEndSpace(), 300);
+      EXPECT_TRUE(r->isCutSpacesValid());
+      EXPECT_EQ(r->getOneCutSpace(), 360);
+      EXPECT_EQ(r->getTwoCutSpace(), 400);
+    }
+    {
+      dbTechLayerSpacingEolRule* r = *it++;
+      EXPECT_TRUE(r->isWithinValid());
+      EXPECT_EQ(r->getEolWithin(), 100);
+      EXPECT_FALSE(r->isWrongDirWithinValid());
+      EXPECT_FALSE(r->isCutSpacesValid());
+    }
+    {
+      dbTechLayerSpacingEolRule* r = *it++;
+      EXPECT_TRUE(r->isToConcaveCornerValid());
+      EXPECT_TRUE(r->isMinAdjacentLengthValid());
+      EXPECT_TRUE(r->isTwoMinAdjLengthValid());
+      EXPECT_EQ(r->getMinAdjLength1(), 200);
+      EXPECT_EQ(r->getMinAdjLength2(), 400);
+    }
+    {
+      dbTechLayerSpacingEolRule* r = *it++;
+      EXPECT_TRUE(r->isMinAdjacentLengthValid());
+      EXPECT_FALSE(r->isTwoMinAdjLengthValid());
+      EXPECT_EQ(r->getMinAdjLength(), 200);
+    }
+  };
+
+  check_rules(db_.get());
+
+  std::stringstream ss;
+  db_->write(ss);
+  dbDatabase* db2 = dbDatabase::create();
+  db2->setLogger(&logger_);
+  db2->read(ss);
+  check_rules(db2);
+  dbDatabase::destroy(db2);
 }
 
 }  // namespace odb

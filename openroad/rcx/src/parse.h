@@ -6,9 +6,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "rcx/array1.h"
 #include "utl/Logger.h"
+#include "zlib.h"
 
 namespace rcx {
 
@@ -46,6 +48,9 @@ class Parser
 
  private:
   void init();
+  void closeGzip();
+  // Reads the next line into _line; false at the end of the file.
+  bool readLine();
   void reportProgress();
   int mkWords(int jj);
   bool isSeparator(char a);
@@ -56,8 +61,10 @@ class Parser
 
   int _lineNum;
   int _currentWordCnt;
+  // Open instead of _inFP when _inputFile is gzipped.
+  gzFile _inGzip = nullptr;
   FILE* _inFP;
-  char* _inputFile;
+  std::string _inputFile;
 
   utl::Logger* _logger;
 

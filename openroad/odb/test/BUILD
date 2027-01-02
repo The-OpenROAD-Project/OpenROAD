@@ -157,6 +157,9 @@ COMPULSORY_TESTS = [
     "abstract_polygon",
     "abstract_polygon_no_overlap",
     "abstract_lef_detailed",
+    "abstract_lef_symmetry_odd_center",
+    "abstract_lef_symmetry_single_track",
+    "abstract_lef_symmetry_unalignable_pins",
     "all_pins_placed1",
     "all_pins_placed2",
     "bterm_hier_create",
@@ -196,6 +199,7 @@ COMPULSORY_TESTS = [
     "read_3dbv",
     "read_3dbx",
     "read_db",
+    "read_db_modnet_flat_net",
     "read_db_modnet_pin_order",
     "read_def",
     "read_def_units_not_divisor",
@@ -236,6 +240,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "lef_obs45_triangle",
     "read_3dbv_fail",
     "read_3dbx_fail",
     "read_def_virtual_invalid",
@@ -328,6 +333,7 @@ filegroup(
         "data/lef58class_gscl45nm.lef",
         "data/lef_dup_macro.lef",
         "data/mask.lef",
+        "data/modnet_flat_net_old.odb",
         "data/modnet_pin_order_old.odb",
         "data/ndr.def",
         "data/parser_test.def",
@@ -399,6 +405,15 @@ filegroup(
                 test_name + ".*",
             ],
         ) + {
+            "abstract_lef_symmetry_odd_center": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
+            "abstract_lef_symmetry_single_track": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
+            "abstract_lef_symmetry_unalignable_pins": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
             "abstract_polygon": [
                 "abstract_polygon_bloat.lefok",
             ],

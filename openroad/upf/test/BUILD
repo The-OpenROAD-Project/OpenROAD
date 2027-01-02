@@ -12,7 +12,10 @@ COMPULSORY_TESTS = [
     "levelshifter",
     "write",
     "isolation",
+    "isolation_location",
+    "isolation_nested",
     "isolation_select",
+    "logic_port_hier",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS
@@ -22,7 +25,10 @@ filegroup(
     srcs = [
         "data/isolation/mpd_top.upf",
         "data/isolation/mpd_top.v",
+        "data/isolation/mpd_top_location.upf",
         "data/isolation/mpd_top_select_iso.upf",
+        "data/isolation/nested.upf",
+        "data/isolation/nested.v",
         "data/mpd_top/mpd_top.upf",
         "data/mpd_top/mpd_top.v",
         "data/mpd_top/mpd_top_combined.upf",
@@ -87,6 +93,26 @@ cc_test(
         "//openroad/tst",
         "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/upf",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestIsolationClampValue",
+    size = "small",
+    srcs = ["cpp/TestIsolationClampValue.cc"],
+    data = [
+        "data/isolation/isolation_cells.lib",
+        "data/sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/odb/src/db",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:sky130_fixture",
         "//openroad/upf",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

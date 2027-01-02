@@ -152,7 +152,6 @@ class Class:
     hasTables: bool = False
     hasBitFields: bool = False
     needs_non_default_destructor: bool = False
-    assert_alignment_is_multiple_of: int | None = None
     ostream_scope: bool = False
     equal_fields: list[dict[str, str]] = dataclass_field(default_factory=list)
     less_fields: list[dict[str, str]] = dataclass_field(default_factory=list)

@@ -34,7 +34,6 @@
 
 #include "DmpCeffLambertWDelayCalc.hh"
 #include "boost/json.hpp"
-#include "boost/json/src.hpp"
 #include "dbSdcNetwork.hh"
 #include "db_sta/dbNetwork.hh"
 #include "odb/PtrSetMap.h"
@@ -176,19 +175,15 @@ class dbStaCbk : public odb::dbBlockCallBackObj
                                 odb::dbMaster* master) override;
   void inDbInstSwapMasterAfter(odb::dbInst* inst) override;
   void inDbNetDestroy(odb::dbNet* net) override;
-  void inDbModNetDestroy(odb::dbModNet* modnet) override;
   void inDbITermPostConnect(odb::dbITerm* iterm) override;
   void inDbITermPreDisconnect(odb::dbITerm* iterm) override;
   void inDbITermPostConnectModNet(odb::dbITerm* iterm) override;
-  void inDbITermPreDisconnectModNet(odb::dbITerm* iterm) override;
   void inDbITermDestroy(odb::dbITerm* iterm) override;
   void inDbModITermPostConnect(odb::dbModITerm* moditerm) override;
-  void inDbModITermPreDisconnect(odb::dbModITerm* moditerm) override;
   void inDbModITermDestroy(odb::dbModITerm* moditerm) override;
   void inDbBTermPostConnect(odb::dbBTerm* bterm) override;
   void inDbBTermPreDisconnect(odb::dbBTerm* bterm) override;
   void inDbBTermPostConnectModNet(odb::dbBTerm* bterm) override;
-  void inDbBTermPreDisconnectModNet(odb::dbBTerm* bterm) override;
   void inDbBTermCreate(odb::dbBTerm*) override;
   void inDbBTermDestroy(odb::dbBTerm* bterm) override;
   void inDbBTermSetIoType(odb::dbBTerm* bterm,
@@ -201,7 +196,6 @@ class dbStaCbk : public odb::dbBlockCallBackObj
   void inDbModInstCreate(odb::dbModInst* modinst) override;
   void inDbModInstDestroy(odb::dbModInst* modinst) override;
   void inDbModBTermPostConnect(odb::dbModBTerm* modbterm) override;
-  void inDbModBTermPreDisconnect(odb::dbModBTerm* modbterm) override;
 
  private:
   // for inDbInstSwapMasterBefore/inDbInstSwapMasterAfter
@@ -662,7 +656,8 @@ void dbSta::journalUserActivity(const Pin* pin, const bool annotated_only)
   odb::dbBTerm* bterm;
   odb::dbModITerm* moditerm;
   db_network_->staToDb(pin, iterm, bterm, moditerm);
-  ActivityJournalEntry entry{.activity = activity};
+  ActivityJournalEntry entry;
+  entry.activity = activity;
   if (iterm != nullptr) {
     entry.block = iterm->getInst()->getBlock();
     entry.inst_name = iterm->getInst()->getName();
@@ -1747,12 +1742,6 @@ void dbStaCbk::inDbNetDestroy(odb::dbNet* db_net)
   network_->deleteNetBefore(net);
 }
 
-void dbStaCbk::inDbModNetDestroy(odb::dbModNet* modnet)
-{
-  Net* net = network_->dbToSta(modnet);
-  network_->deleteNetBefore(net);
-}
-
 void dbStaCbk::inDbITermPostConnect(odb::dbITerm* iterm)
 {
   Pin* pin = network_->dbToSta(iterm);
@@ -1769,17 +1758,9 @@ void dbStaCbk::inDbITermPreDisconnect(odb::dbITerm* iterm)
 
 void dbStaCbk::inDbITermPostConnectModNet(odb::dbITerm* iterm)
 {
-  Pin* pin = network_->dbToSta(iterm);
-  network_->connectPinAfter(pin);
   if (iterm->getNet() != nullptr) {
-    sta_->connectModNetPinAfter(pin);
+    sta_->connectModNetPinAfter(network_->dbToSta(iterm));
   }
-}
-
-void dbStaCbk::inDbITermPreDisconnectModNet(odb::dbITerm* iterm)
-{
-  Pin* pin = network_->dbToSta(iterm);
-  network_->disconnectModNetPinBefore(pin);
 }
 
 void dbStaCbk::inDbITermDestroy(odb::dbITerm* iterm)
@@ -1790,17 +1771,8 @@ void dbStaCbk::inDbITermDestroy(odb::dbITerm* iterm)
 void dbStaCbk::inDbModITermPostConnect(odb::dbModITerm* moditerm)
 {
   Pin* pin = network_->dbToSta(moditerm);
-  network_->connectPinAfter(pin);
   // Wire edges are maintained by odb::dbITerm/dbBTerm callbacks on dbNet.
   sta_->connectModNetPinAfter(pin);
-}
-
-void dbStaCbk::inDbModITermPreDisconnect(odb::dbModITerm* moditerm)
-{
-  Pin* pin = network_->dbToSta(moditerm);
-  // Connection is made by odb::dbITerm callbacks. Calling this causes problem.
-  // sta_->disconnectPinBefore(pin);
-  network_->disconnectModNetPinBefore(pin);
 }
 
 void dbStaCbk::inDbModITermDestroy(odb::dbModITerm* moditerm)
@@ -1824,17 +1796,9 @@ void dbStaCbk::inDbBTermPreDisconnect(odb::dbBTerm* bterm)
 
 void dbStaCbk::inDbBTermPostConnectModNet(odb::dbBTerm* bterm)
 {
-  Pin* pin = network_->dbToSta(bterm);
-  network_->connectPinAfter(pin);
   if (bterm->getNet() != nullptr) {
-    sta_->connectModNetPinAfter(pin);
+    sta_->connectModNetPinAfter(network_->dbToSta(bterm));
   }
-}
-
-void dbStaCbk::inDbBTermPreDisconnectModNet(odb::dbBTerm* bterm)
-{
-  Pin* pin = network_->dbToSta(bterm);
-  network_->disconnectModNetPinBefore(pin);
 }
 
 // 3DIC: these callbacks are hooked on chiplet blocks, whose bterms are
@@ -1929,16 +1893,7 @@ void dbStaCbk::inDbModBTermPostConnect(odb::dbModBTerm* modbterm)
 {
   if (odb::dbModITerm* parent_moditerm = modbterm->getParentModITerm()) {
     Pin* pin = network_->dbToSta(parent_moditerm);
-    network_->connectPinAfter(pin);
     sta_->connectModNetPinAfter(pin);
-  }
-}
-
-void dbStaCbk::inDbModBTermPreDisconnect(odb::dbModBTerm* modbterm)
-{
-  if (odb::dbModITerm* parent_moditerm = modbterm->getParentModITerm()) {
-    Pin* pin = network_->dbToSta(parent_moditerm);
-    network_->disconnectModNetPinBefore(pin);
   }
 }
 

@@ -3347,9 +3347,7 @@ void FlexDRWorker::initMarkers(const frDesign* design)
     }
     // check recheck  if true  then markers.clear(), set drWorker bit to check
     // drc at start
-    if (!mptr->getConstraint()
-        || mptr->getConstraint()->typeId()
-               != frConstraintTypeEnum::frcRecheckConstraint) {
+    if (!mptr->isRecheck()) {
       markers_.push_back(*mptr);
     } else {
       needRecheck_ = true;

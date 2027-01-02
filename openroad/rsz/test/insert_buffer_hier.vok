@@ -46,11 +46,11 @@ module leaf1 (clk,
  input in1;
  output out1;
 
+ wire n_before_load2;
+ wire n_after_drvr1;
  wire n3;
  wire n2;
  wire n1;
- wire n_after_drvr1;
- wire n_before_load2;
 
  BUF_X1 b_after_drvr1 (.A(n_after_drvr1),
     .Z(n1));
@@ -145,11 +145,11 @@ module mid1 (clk,
  output out1;
  output out2;
 
+ wire n_inferred4;
+ wire n_before_loads3;
  wire l2_out2;
  wire l2_out1;
  wire l1_out;
- wire n_before_loads3;
- wire n_inferred4;
 
  BUF_X1 b_before_loads3 (.A(l2_out1),
     .Z(n_before_loads3));

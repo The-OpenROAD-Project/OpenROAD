@@ -19,6 +19,7 @@ Percentage drop  : 0.02 %
 ######################################
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0073] Using bump pattern on metal7 with x-pitch 140.0000um, y-pitch 140.0000um, and size 70.0000um with a reduction factor of 3x.
+[WARNING PSM-0183] Specified voltage (1.3 V) does not match the library voltage (1.1 V); results may be inaccurate.
 ########## IR report #################
 Net              : VDD
 Corner           : default
@@ -32,6 +33,7 @@ Percentage drop  : 0.02 %
 ######################################
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0073] Using bump pattern on metal7 with x-pitch 140.0000um, y-pitch 140.0000um, and size 70.0000um with a reduction factor of 3x.
+[WARNING PSM-0183] Specified voltage (1.5 V) does not match the library voltage (1.1 V); results may be inaccurate.
 ########## IR report #################
 Net              : VDD
 Corner           : default
@@ -45,6 +47,7 @@ Percentage drop  : 0.01 %
 ######################################
 [INFO PSM-0040] All shapes on net VDD are connected.
 [INFO PSM-0073] Using bump pattern on metal7 with x-pitch 140.0000um, y-pitch 140.0000um, and size 70.0000um with a reduction factor of 3x.
+[WARNING PSM-0183] Specified voltage (1.5 V) does not match the library voltage (1.1 V); results may be inaccurate.
 ########## IR report #################
 Net              : VDD
 Corner           : default

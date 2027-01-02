@@ -1661,7 +1661,7 @@ WidthsPerLevelMap extMain::findWidthsPerLevel() const
     odb::dbShape shape;
     shapes.begin(wire);
     while (shapes.next(shape)) {
-      if (shape.isVia()) {
+      if (shape.isVia() || shapes.isPatch()) {
         continue;
       }
 
@@ -2129,7 +2129,6 @@ void extMain::writeSPEF(char* filename,
                         bool termJxy,
                         const char* capUnit,
                         const char* resUnit,
-                        bool gzFlag,
                         bool stopAfterMap,
                         bool wClock,
                         bool wConn,
@@ -2173,10 +2172,6 @@ void extMain::writeSPEF(char* filename,
     getExtractedCorners();
   }
   _spef->preserveFlag(_foreign);
-
-  if (gzFlag) {
-    _spef->setGzipFlag(gzFlag);
-  }
 
   _spef->setDesign((char*) _block->getName().c_str());
 

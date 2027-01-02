@@ -4,8 +4,8 @@
 #include <utility>
 #include <vector>
 
-#include "Compare.h"
 #include "gtest/gtest.h"
+#include "openroad/pex/Compare.h"
 
 namespace pex {
 namespace {

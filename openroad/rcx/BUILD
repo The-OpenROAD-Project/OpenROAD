@@ -104,7 +104,9 @@ cc_library(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/src/wireNormalizer",
+        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@zlib",
     ],
 )
 

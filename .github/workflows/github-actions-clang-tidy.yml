@@ -36,7 +36,28 @@ jobs:
           # limiting eviction of Mac-Build entries from the 10 GB cache limit.
           cache-save: ${{ github.event_name == 'schedule' }}
 
+      - name: Select targets to lint
+        id: targets
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = schedule ]; then
+            python3 tools/lint/clang_tidy_targets.py --all > lint-targets.txt
+          else
+            # Only findings on the PR's changed lines are reported, so lint
+            # only the targets that can produce them. HEAD is the merge
+            # commit; the shallow checkout has no other merge base.
+            python3 tools/lint/clang_tidy_targets.py HEAD^1 HEAD \
+              > lint-targets.txt
+          fi
+          cat lint-targets.txt
+          if [ -s lint-targets.txt ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            # The later steps and the post workflow still read this file.
+            : > clang-tidy.txt
+          fi
+
       - name: Run clang-tidy
+        if: steps.targets.outputs.any == 'true'
         shell: bash
         run: |
           # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
@@ -60,9 +81,11 @@ jobs:
           fi
           set -x
           bazel build "${lint_flags[@]}" \
-            -- //openroad/... //third-party/... -//openroad/sta/...
+            --skip_incompatible_explicit_targets \
+            --target_pattern_file=lint-targets.txt
 
       - name: Collect clang-tidy diagnostics
+        if: steps.targets.outputs.any == 'true'
         run: |
           # Fails the step if clang-tidy itself failed (non-zero or missing
           # exit code, or no outputs), so a broken linter can't pass as

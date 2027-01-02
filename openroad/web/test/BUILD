@@ -111,6 +111,7 @@ test_suite(
         ":gif_test",
         ":gui_dispatch_test",
         ":heat_map_test",
+        ":image_renderers_test",
         ":interconnect3d_test",
         ":request_handler_test",
         ":save_display_controls_test",
@@ -682,6 +683,25 @@ cc_test(
         "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "image_renderers_test",
+    srcs = ["cpp/TestImageRenderers.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/utl",
+        "//openroad/web",
+        "//openroad/web:core",
+        "//third-party/lodepng",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@tcl_lang//:tcl",
     ],
 )
 

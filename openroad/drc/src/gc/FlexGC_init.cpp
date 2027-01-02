@@ -20,15 +20,20 @@
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frBTerm.h"
 #include "db/obj/frBlockObject.h"
+#include "db/obj/frBlockage.h"
 #include "db/obj/frFig.h"
 #include "db/obj/frInstBlockage.h"
 #include "db/obj/frInstTerm.h"
+#include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frTerm.h"
 #include "db/obj/frVia.h"
+#include "drc/OwnerInfo.h"
 #include "drcBaseTypes.h"
+#include "drt_compat.h"
 #include "frDesign.h"
 #include "frRegionQuery.h"
+#include "gc/FlexGC.h"
 #include "gc/FlexGC_impl.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
@@ -37,6 +42,68 @@
 using odb::dbTechLayerType;
 
 namespace drc {
+
+namespace {
+
+OwnerInfo makeOwnerInfo(frBlockObject* owner)
+{
+  OwnerInfo info;
+  if (owner == nullptr) {
+    return info;
+  }
+  switch (owner->typeId()) {
+    case frcNet: {
+      const auto net = static_cast<frNet*>(owner);
+      info.is_supply = net->getType().isSupply();
+      info.is_special = net->isSpecial();
+      info.ndr = net->getNondefaultRule();
+      break;
+    }
+    case frcInstTerm:
+      info.is_pin = true;
+      info.is_supply
+          = static_cast<frInstTerm*>(owner)->getTerm()->getType().isSupply();
+      break;
+    case frcBTerm:
+      info.is_pin = true;
+      info.is_supply = static_cast<frBTerm*>(owner)->getType().isSupply();
+      break;
+    case frcInstBlockage: {
+      const auto blockage = static_cast<frInstBlockage*>(owner)->getBlockage();
+      info.is_blockage = true;
+      info.design_rule_width = blockage->getDesignRuleWidth();
+      info.min_spacing = blockage->getMinSpacing();
+      break;
+    }
+    case frcBlockage: {
+      const auto blockage = static_cast<frBlockage*>(owner);
+      info.is_blockage = true;
+      info.design_rule_width = blockage->getDesignRuleWidth();
+      info.min_spacing = blockage->getMinSpacing();
+      break;
+    }
+    case frcInst:
+      info.is_blockage = true;
+      break;
+    default:
+      break;
+  }
+  return info;
+}
+
+}  // namespace
+
+gcNet* FlexGCWorker::Impl::addNet(frBlockObject* owner)
+{
+  auto uNet = std::make_unique<gcNet>(getTech()->getLayers().size());
+  auto net = uNet.get();
+  net->setOwner(owner);
+  net->setOwnerInfo(makeOwnerInfo(owner));
+  net->setId(nets_.size());
+  nets_.push_back(std::move(uNet));
+  owner2nets_[owner] = net;
+  return net;
+}
 
 gcNet* FlexGCWorker::Impl::getNet(frBlockObject* obj)
 {

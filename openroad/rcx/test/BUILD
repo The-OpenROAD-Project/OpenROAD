@@ -11,6 +11,7 @@ package(features = ["layering_check"])
 COMPULSORY_TESTS = [
     "45_gcd",
     "diff_spef",
+    "diff_spef_escaped_names",
     "dup_pattern_names",
     "ext_pattern",
     "gcd",
@@ -31,6 +32,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "read_gzip",
     "test_dielectric_epsilon",
 ]
 
@@ -98,6 +100,10 @@ filegroup(
                 "net_name_consistency.def",
                 "net_name_consistency.v",
             ],
+            "diff_spef_escaped_names": [
+                "ext_pattern.rules",
+                "gcd.def",
+            ],
             "ext_pattern": ["generate_pattern.defok"],
             "gcd": ["ext_pattern.rules"],
             "no_merging": [
@@ -108,6 +114,10 @@ filegroup(
                 "rc_estimate_40corners.rcx.model",
                 "rc_estimate_no_layers.rcx.model",
                 "rcx_v2/data/3corners.rcx.model",
+            ],
+            "read_gzip": [
+                "ext_pattern.rules",
+                "gcd.def",
             ],
             "rules_without_layer_data": ["gcd.def"],
             "rules_without_layer_resistance": ["gcd.def"],

@@ -14,6 +14,7 @@
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
+#include "odb/dbObject.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -51,8 +52,13 @@ void ConnectPinsToNets(
     if (net == nullptr) {
       continue;
     }
-    std::string port_name_new = port_mapping.find(port_name_old)->second;
-    instance->findITerm(port_name_new.c_str())->connect(net);
+    // The scan-only pins of a scan cell have no mapping when it is rolled back
+    // to a non-scan cell; they only held the tie nets.
+    const auto mapped = port_mapping.find(port_name_old);
+    if (mapped == port_mapping.end()) {
+      continue;
+    }
+    instance->findITerm(mapped->second.c_str())->connect(net);
   }
 }
 
@@ -211,6 +217,62 @@ void MoveRenamedPortDisables(sta::dbSta* sta,
   }
 }
 
+constexpr const char* kTieLoNetName = "dft_scan_tie_lo";
+constexpr const char* kTieHiNetName = "dft_scan_tie_hi";
+
+// Returns the block's constant net for a logic value, creating it on first
+// use. Like a Verilog 1'b0 or 1'b1, it is a non-special net with GROUND or
+// POWER sig type: STA treats it as a constant, and insert_tiecells later
+// drives it with a tie cell.
+odb::dbNet* FindOrCreateTieNet(sta::dbNetwork* db_network,
+                               odb::dbBlock* block,
+                               const bool one)
+{
+  const char* name = one ? kTieHiNetName : kTieLoNetName;
+  odb::dbNet* net = block->findNet(name);
+  if (net == nullptr) {
+    net = odb::dbNet::create(block, name);
+    net->setSigType(one ? odb::dbSigType::POWER : odb::dbSigType::GROUND);
+    db_network->addConstantNet(
+        db_network->dbToSta(net),
+        one ? sta::LogicValue::one : sta::LogicValue::zero);
+  }
+  return net;
+}
+
+// Ties the scan enable and scan in of a new scan cell so the netlist keeps
+// working in functional mode until the scan chains are stitched: scan enable
+// to its inactive value (1 for an active-low enable) and scan in to 0.
+void TieScanPins(sta::dbNetwork* db_network,
+                 odb::dbBlock* block,
+                 odb::dbInst* instance)
+{
+  // The scan pins and their signal types live on the test cell's ports.
+  const sta::LibertyCell* lib_cell
+      = db_network->libertyCell(db_network->dbToSta(instance->getMaster()));
+  const sta::TestCell* test_cell
+      = lib_cell != nullptr ? lib_cell->testCell() : nullptr;
+  if (test_cell == nullptr) {
+    return;
+  }
+  const auto tie = [&](const sta::LibertyPort* port, const bool one) {
+    if (port == nullptr) {
+      return;
+    }
+    odb::dbITerm* iterm = instance->getITerm(db_network->staToDb(port));
+    if (iterm != nullptr && iterm->getNet() == nullptr) {
+      iterm->connect(FindOrCreateTieNet(db_network, block, one));
+    }
+  };
+  const sta::LibertyPort* scan_enable
+      = db_network->getLibertyScanEnable(test_cell);
+  tie(scan_enable,
+      scan_enable != nullptr
+          && scan_enable->scanSignalType()
+                 == sta::ScanSignalType::enable_inverted);
+  tie(db_network->getLibertyScanIn(test_cell), false);
+}
+
 }  // namespace
 
 bool IsSequentialCell(sta::dbNetwork* db_network, odb::dbInst* instance)
@@ -288,6 +350,7 @@ odb::dbInst* ReplaceCell(
   // Connect the new cell to the old instance's nets, so the constraints on
   // the wire edges of the old pins can move to the new pins
   ConnectPinsToNets(new_instance, port_name_to_net, port_mapping);
+  TieScanPins(sta->getDbNetwork(), top_block, new_instance);
 
   // Keep the activity annotations and SDC constraints of the old pins and
   // instance on the new ones
@@ -311,6 +374,20 @@ odb::dbInst* ReplaceCell(
   new_instance->rename(cell_name.c_str());
 
   return new_instance;
+}
+
+void RemoveUnusedTieNets(odb::dbBlock* block)
+{
+  for (const char* name : {kTieLoNetName, kTieHiNetName}) {
+    odb::dbNet* net = block->findNet(name);
+    if (net != nullptr && net->getITermCount() == 0
+        && net->getBTermCount() == 0) {
+      odb::dbNet::destroy(net);
+    }
+  }
+  for (odb::dbBlock* child : block->getChildren()) {
+    RemoveUnusedTieNets(child);
+  }
 }
 
 std::vector<odb::dbITerm*> GetClockPin(odb::dbInst* inst)
@@ -364,6 +441,16 @@ odb::Point GetITermLocation(odb::dbITerm* iterm, odb::dbInst* inst)
     }
   }
   return inst->getOrigin();
+}
+
+void ConnectInHierarchy(odb::dbNet* net,
+                        odb::dbObject* driver,
+                        odb::dbObject* load)
+{
+  if (!net->getDb()->hasHierarchy()) {
+    return;
+  }
+  net->hierarchicalConnect(driver, load, net->getConstName());
 }
 
 odb::dbBTerm* CreateNewPort(odb::dbBlock* block,

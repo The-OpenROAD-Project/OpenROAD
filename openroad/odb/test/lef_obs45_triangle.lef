@@ -1,0 +1,17 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+
+MACRO obs45
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 10 BY 10 ;
+  OBS
+    LAYER met1 ;
+      POLYGON 2 8 8 2 2 2 ;
+    LAYER met2 ;
+      POLYGON 1 1 4 1 4 5 1 5 ;
+  END
+END obs45
+
+END LIBRARY
