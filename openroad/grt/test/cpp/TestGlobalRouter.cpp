@@ -251,6 +251,20 @@ TEST_F(GlobalRouterTest, DesignIsPlacedChecksSignalNetPins)
   disconnected_bterm->disconnect();
   ASSERT_EQ(disconnected_bterm->getNet(), nullptr);
   EXPECT_TRUE(grt_.designIsPlaced());
+
+  // An unplaced instance only matters when a signal net connects to it.
+  odb::dbITerm* signal_iterm = signal_net->get1stSignalInput(false);
+  ASSERT_NE(signal_iterm, nullptr);
+  odb::dbInst* unplaced = odb::dbInst::create(
+      block_, signal_iterm->getInst()->getMaster(), "unplaced");
+  ASSERT_FALSE(unplaced->isPlaced());
+  EXPECT_TRUE(grt_.designIsPlaced());
+  odb::dbITerm* iterm = unplaced->getITerm(signal_iterm->getMTerm());
+  iterm->connect(power_net);
+  EXPECT_TRUE(grt_.designIsPlaced());
+  iterm->disconnect();
+  iterm->connect(signal_net);
+  EXPECT_FALSE(grt_.designIsPlaced());
 }
 
 TEST_F(GlobalRouterTest, RudySkipsUnplacedPinsWhenPinPlacementCheckDisabled)

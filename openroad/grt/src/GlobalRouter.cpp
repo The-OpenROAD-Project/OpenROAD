@@ -503,13 +503,14 @@ bool GlobalRouter::designIsPlaced()
     }
   }
 
-  for (odb::dbNet* net : block_->getNets()) {
-    if (net->isSpecial()) {
+  // An unplaced instance only matters when a net to route connects to it.
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->isPlaced()) {
       continue;
     }
-    for (odb::dbITerm* iterm : net->getITerms()) {
-      odb::dbInst* inst = iterm->getInst();
-      if (!inst->isPlaced()) {
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      odb::dbNet* net = iterm->getNet();
+      if (net != nullptr && !net->isSpecial()) {
         return false;
       }
     }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -757,6 +758,107 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
   };
   EXPECT_EQ(run(1), run(4));
   ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// A repeated full estimate empties its parasitics in place. After netlist,
+// placement and constraint edits it must leave what an estimate into new
+// parasitics does, with one thread and with several.
+TEST_F(TestEstimateParasitics, RepeatedEstimateMatchesNewParasitics)
+{
+  setupPlacedBufferChain();
+
+  // A second driver on a net.
+  odb::dbInst* second_drvr
+      = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "second_drvr");
+  second_drvr->setLocation(5000, 20000);
+  second_drvr->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  second_drvr->findITerm("A")->connect(block_->findNet("par_net_5"));
+  second_drvr->findITerm("Z")->connect(block_->findNet("par_net_10"));
+
+  // The pi model and load delays of every driver pin, connected or not. A
+  // driver without a pi model is left out.
+  auto estimate = [&](const int threads) {
+    sta_->setThreadCount(threads);
+    ep_.estimateParasitics(ParasiticsSrc::kPlacement);
+    sta::Parasitics* par
+        = sta_->scenes().front()->parasitics(sta::MinMax::max());
+    std::map<std::string, std::vector<float>> models;
+    auto add_model = [&](const sta::Pin* drvr, odb::dbNet* net) {
+      for (const sta::MinMax* min_max : sta::MinMax::range()) {
+        for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+          sta::Parasitic* pi = par->findPiElmore(drvr, rf, min_max);
+          if (pi == nullptr) {
+            continue;
+          }
+          float c2, rpi, c1;
+          par->piModel(pi, c2, rpi, c1);
+          auto& model = models[db_network_->pathName(drvr)];
+          model.insert(model.end(), {c2, rpi, c1});
+          if (net == nullptr) {
+            continue;
+          }
+          for (odb::dbITerm* load : net->getITerms()) {
+            float elmore = -1.0;
+            bool exists = false;
+            par->findElmore(pi, db_network_->dbToSta(load), elmore, exists);
+            model.push_back(exists ? elmore : -1.0);
+          }
+        }
+      }
+    };
+    for (odb::dbInst* inst : block_->getInsts()) {
+      for (odb::dbITerm* iterm : inst->getITerms()) {
+        add_model(db_network_->dbToSta(iterm), iterm->getNet());
+      }
+    }
+    for (odb::dbBTerm* bterm : block_->getBTerms()) {
+      add_model(db_network_->dbToSta(bterm), bterm->getNet());
+    }
+    return models;
+  };
+
+  const auto before = estimate(4);
+  sta::Parasitics* store
+      = sta_->scenes().front()->parasitics(sta::MinMax::max());
+
+  // A net that is no longer estimated.
+  sta_->disable(findTopPin("d"), sta_->cmdSdc());
+  // Another wire length.
+  block_->findInst("par_buf_20")->setLocation(90000, 40000);
+  // A new driver on an old net, and a new net.
+  odb::dbInst* old_drvr = block_->findInst("par_buf_30");
+  odb::dbNet* old_net = old_drvr->findITerm("Z")->getNet();
+  odb::dbInst* new_drvr
+      = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "new_drvr");
+  odb::dbNet* new_net = odb::dbNet::create(block_, "new_net");
+  new_drvr->setLocation(70000, 30000);
+  new_drvr->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  old_drvr->findITerm("Z")->disconnect();
+  old_drvr->findITerm("Z")->connect(new_net);
+  new_drvr->findITerm("A")->connect(new_net);
+  new_drvr->findITerm("Z")->connect(old_net);
+  // A net without loads.
+  odb::dbInst::destroy(block_->findInst("par_buf_47"));
+  // A driver without a net, which was not the first one of its net.
+  odb::dbITerm* loose_drvr = block_->findInst("par_buf_10")->findITerm("Z");
+  ASSERT_NE(loose_drvr->getNet()->getFirstDriverTerm(), loose_drvr);
+  loose_drvr->disconnect();
+
+  const auto repeated = estimate(4);
+  EXPECT_EQ(sta_->scenes().front()->parasitics(sta::MinMax::max()), store)
+      << "the parasitics were not reused";
+  const auto repeated_serial = estimate(1);
+
+  sta_->deleteParasitics();
+  const auto fresh = estimate(4);
+  EXPECT_NE(before, fresh) << "the edits changed nothing";
+  EXPECT_TRUE(before.contains("d"));
+  EXPECT_TRUE(before.contains("par_buf_10/Z"));
+  EXPECT_FALSE(fresh.contains("par_buf_10/Z"));
+  EXPECT_FALSE(fresh.contains("d"));
+  EXPECT_TRUE(fresh.contains("new_drvr/Z"));
+  EXPECT_EQ(repeated, fresh);
+  EXPECT_EQ(repeated_serial, fresh);
 }
 
 // A driver-only net must keep the same prima network serially and in parallel.
