@@ -41,6 +41,30 @@ class FindMessagesTest(unittest.TestCase):
                 self.assertIn("Error: ODB 0001 used 2 times", result.stderr)
                 self.assertIn("dbTable.inc", result.stderr)
 
+    def test_adjacent_cpp_string_literals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "message.cpp")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(
+                    'logger->error(DRT, 614, "cannot rerun "\n'
+                    '    "before " "{}", "detailed_route");\n'
+                )
+                f.write('logger->info(RSZ, 211, "");\n')
+                f.write('logger->info(RSZ, 213, "" "");\n')
+                f.write(r'logger->warn(RSZ, 214, "" "cell \"foo" "\" missing");' + "\n")
+            result = subprocess.run(
+                [sys.executable, FIND_MESSAGES, path],
+                stdout=subprocess.PIPE,
+                universal_newlines=True,
+                check=True,
+            )
+            self.assertRegex(
+                result.stdout, r"DRT 0614 .*cannot rerun before \{\} ERROR"
+            )
+            self.assertNotIn("RSZ 0211", result.stdout)
+            self.assertNotIn("RSZ 0213", result.stdout)
+            self.assertIn(r"cell \"foo\" missing WARN", result.stdout)
+
     def test_tcl_message_with_escaped_quotes(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "message.tcl")
