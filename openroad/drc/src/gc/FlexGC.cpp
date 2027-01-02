@@ -106,10 +106,6 @@ FlexGCWorker::Impl::Impl(frTechObject* techIn,
       minLayerNum_(std::numeric_limits<frLayerNum>::min()),
       maxLayerNum_(std::numeric_limits<frLayerNum>::max()),
       ignoreDB_(false),
-      ignoreMinArea_(false),
-      ignoreRectMinStep_(false),
-      ignoreLongSideEOL_(false),
-      ignoreCornerSpacing_(false),
       surgicalFixEnabled_(false)
 {
 }
@@ -479,26 +475,6 @@ void FlexGCWorker::setTargetObjs(const std::set<frBlockObject*>& targetObjs)
 void FlexGCWorker::setIgnoreDB()
 {
   impl_->ignoreDB_ = true;
-}
-
-void FlexGCWorker::setIgnoreMinArea()
-{
-  impl_->ignoreMinArea_ = true;
-}
-
-void FlexGCWorker::setIgnoreRectMinStep()
-{
-  impl_->ignoreRectMinStep_ = true;
-}
-
-void FlexGCWorker::setIgnoreCornerSpacing()
-{
-  impl_->ignoreCornerSpacing_ = true;
-}
-
-void FlexGCWorker::setIgnoreLongSideEOL()
-{
-  impl_->ignoreLongSideEOL_ = true;
 }
 
 std::vector<std::unique_ptr<gcNet>>& FlexGCWorker::getNets()

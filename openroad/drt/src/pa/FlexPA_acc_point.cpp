@@ -722,10 +722,7 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
 {
   // Runs the DRC Engine to check for any violations
   drc::FlexGCWorker design_rule_checker(
-      getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreRectMinStep();
-  design_rule_checker.setIgnoreCornerSpacing();
+      getTech(), logger_, makePAGCOptions(/*skip_long_side_eol=*/false));
   const auto pitch = layer->getPitch();
   const auto extension = 5 * pitch;
   odb::Rect tmp_box(point, point);
@@ -1082,11 +1079,7 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
 {
   // Runs the DRC Engine to check for any violations
   drc::FlexGCWorker design_rule_checker(
-      getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreRectMinStep();
-  design_rule_checker.setIgnoreLongSideEOL();
-  design_rule_checker.setIgnoreCornerSpacing();
+      getTech(), logger_, makePAGCOptions(/*skip_long_side_eol=*/true));
   const auto pitch = getTech()->getLayer(ap->getLayerNum())->getPitch();
   const auto extension = 5 * pitch;
   odb::Rect tmp_box(point, point);

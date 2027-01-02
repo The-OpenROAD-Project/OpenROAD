@@ -1411,6 +1411,9 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(
 
 void FlexGCWorker::Impl::checkMetalCornerSpacing_main(gcCorner* corner)
 {
+  if (options_.isSkipped(RuleType::kLef58CornerSpacing)) {
+    return;
+  }
   auto layerNum = corner->getPrevEdge()->getLayerNum();
   frCoord maxSpcValX, maxSpcValY;
   checkMetalCornerSpacing_getMaxSpcVal(layerNum, maxSpcValX, maxSpcValY);
@@ -1432,9 +1435,6 @@ void FlexGCWorker::Impl::checkMetalCornerSpacing_main(gcCorner* corner)
 
 void FlexGCWorker::Impl::checkMetalCornerSpacing()
 {
-  if (ignoreCornerSpacing_) {
-    return;
-  }
   if (targetNet_) {
     // layer --> net --> polygon --> corner
     for (int i = std::max(getTech()->getBottomLayerNum(), minLayerNum_);
@@ -1538,6 +1538,9 @@ void FlexGCWorker::Impl::checkWidthTableOrth_main(gcCorner* corner1,
 
 void FlexGCWorker::Impl::checkWidthTableOrth(gcCorner* corner)
 {
+  if (options_.isSkipped(RuleType::kLef58WidthTableOrth)) {
+    return;
+  }
   // applied only to inside corners (CONCAVE)
   if (corner->getType() != frCornerTypeEnum::CONCAVE) {
     return;
@@ -1666,7 +1669,7 @@ bool isConvex(gcSegment* s)
 void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
                                                  bool allow_patching)
 {
-  if (ignoreMinArea_) {
+  if (options_.isSkipped(RuleType::kArea)) {
     return;
   }
   if (allow_patching && !targetNet_) {
@@ -1816,7 +1819,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
   // 1D minimum-length rule; PA's short probes and bare pattern vias ignore it
   // like MINAREA, while stepped polygons (> 4 vertices) are still checked.
   if (poly->size() == 4 && poly->size_holes() == 0
-      && (con->isExceptRectangle() || ignoreRectMinStep_)) {
+      && (con->isExceptRectangle() || options_.skip_rect_min_step)) {
     return;
   }
 
@@ -2170,7 +2173,7 @@ void FlexGCWorker::Impl::checkMetalShape_minEnclosedArea(gcPin* pin)
 void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
                                                    bool allow_patching)
 {
-  if (ignoreMinArea_) {
+  if (options_.isSkipped(RuleType::kLef58Area)) {
     return;
   }
   // Patching requires a target net (and an associated drWorker); marking does

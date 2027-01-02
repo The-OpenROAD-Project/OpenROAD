@@ -31,6 +31,7 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/GCOptions.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
@@ -221,6 +222,10 @@ class FlexPA
   // returns false to fall back to row pattern generation.
   bool restoreSwappedInst(frInst* inst);
   frTechObject* getTech() const { return design_->getTech(); }
+  // The DRC engine options for pin access, which skips minimum area, corner
+  // spacing, width table orthogonal spacing, rectangle minimum step, and
+  // optionally long side end-of-line spacing.
+  drc::GCOptions makePAGCOptions(bool skip_long_side_eol) const;
   void setDesign(frDesign* in)
   {
     design_ = in;

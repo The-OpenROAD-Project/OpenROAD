@@ -167,10 +167,6 @@ class FlexGCWorker::Impl
   // for pin prep
   std::set<frBlockObject*> targetObjs_;
   bool ignoreDB_;
-  bool ignoreMinArea_;
-  bool ignoreRectMinStep_;
-  bool ignoreLongSideEOL_;
-  bool ignoreCornerSpacing_;
   bool surgicalFixEnabled_;
 
   // Scratch buffers reused across the DRC checks below.  A FlexGCWorker is

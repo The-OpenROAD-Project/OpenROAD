@@ -26,7 +26,6 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
-#include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "omp.h"
@@ -397,11 +396,7 @@ bool FlexPA::genPatternsGC(
   }
 
   drc::FlexGCWorker design_rule_checker(
-      getTech(), logger_, makeGCOptions(*router_cfg_));
-  design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreRectMinStep();
-  design_rule_checker.setIgnoreLongSideEOL();
-  design_rule_checker.setIgnoreCornerSpacing();
+      getTech(), logger_, makePAGCOptions(/*skip_long_side_eol=*/true));
 
   frCoord llx = std::numeric_limits<frCoord>::max();
   frCoord lly = std::numeric_limits<frCoord>::max();
