@@ -623,6 +623,7 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
 
   // Search for the most appropriate isolation cell
   float smallest_area = std::numeric_limits<float>::max();
+  bool found_clamp_value = false;
   bool found_other_clamp_value = false;
   float inverter_area = 0;
   if (inverter_m) {
@@ -687,6 +688,7 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
       found_other_clamp_value = true;
       continue;
     }
+    found_clamp_value = true;
 
     // Update the smallest_area
     float tmp_area = liberty_cell->area();
@@ -708,13 +710,13 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
   }
 
   if (smallest_area == std::numeric_limits<float>::max()) {
-    if (found_other_clamp_value) {
+    if (found_other_clamp_value && !found_clamp_value) {
       logger->error(utl::UPF,
                     79,
                     "Isolation {} has clamp value {}, and none of its cells "
                     "clamps its output to that value.",
                     iso->getName(),
-                    iso->getClampValue());
+                    isolation_clamp_val ? 1 : 0);
     }
     logger->warn(utl::UPF,
                  25,

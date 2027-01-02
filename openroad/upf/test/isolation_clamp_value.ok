@@ -1,4 +1,0 @@
-[INFO ODB-0227] LEF file: data/sky130hd/sky130_fd_sc_hd.tlef, created 13 layers, 25 vias
-[INFO ODB-0227] LEF file: data/sky130hd/sky130_fd_sc_hd_merged.lef, created 437 library cells
-[ERROR UPF-0079] Isolation iso_p has clamp value 1, and none of its cells clamps its output to that value.
-UPF-0079
