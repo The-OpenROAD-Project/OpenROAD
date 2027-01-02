@@ -223,8 +223,10 @@ class Evaluator
   // the box's reach, those touching the neighbor there, facing the end,
   // and nearest beyond it beside the end. On any other layer: those over
   // the box, those beside it within the diagonal reach, and the nearest
-  // over its line past each end (PastQuery). A square has these along both
-  // axes.
+  // over its line past each end (PastQuery). A box has these along the
+  // axis it is estimated along: its long axis; for a pad (not twice as long
+  // as wide) that wires of its net overlap, all running one way, theirs;
+  // for any other square, both.
   void gather(const std::vector<EvalBox>& boxes,
               int box,
               Surroundings& around,

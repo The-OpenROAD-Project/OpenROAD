@@ -12,6 +12,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -207,6 +208,12 @@ int lo(const EvalBox& b, const odb::Orientation2D axis)
 int hi(const EvalBox& b, const odb::Orientation2D axis)
 {
   return b.rect.high(axis);
+}
+
+// A pad rather than a wire: not twice as long as wide.
+bool isPad(const odb::Rect& rect)
+{
+  return rect.maxDXDY() < 2 * int64_t{rect.minDXDY()};
 }
 
 // What a wire looks up besides its boxes: the evaluator's tables and
@@ -543,26 +550,10 @@ class Wire
 
   // Whether a box of the net counts an overlap with this wire rather than
   // this wire: never a pin; between two wires the longer one, or the first
-  // of two as long; when either is a pad (not twice as long as wide), the
-  // wider one, then the longer, then the first.
-  bool dominates(const int box) const
-  {
-    if (boxes_[box].pin) {
-      return false;
-    }
-    const odb::Rect& other = boxes_[box].rect;
-    const odb::Rect& own = shape_.rect;
-    auto pad = [](const odb::Rect& rect) {
-      return rect.maxDXDY() < 2 * int64_t{rect.minDXDY()};
-    };
-    if ((pad(other) || pad(own)) && other.minDXDY() != own.minDXDY()) {
-      return other.minDXDY() > own.minDXDY();
-    }
-    const int other_length = other.maxDXDY();
-    const int own_length = own.maxDXDY();
-    return other_length > own_length
-           || (other_length == own_length && box < self_);
-  }
+  // of two as long; between a pad (not twice as long as wide) and a wire,
+  // the wider across the wire, or the wire when they are as wide; between
+  // two pads the wider one, then the longer, then the first.
+  bool dominates(int box) const;
 
   bool insideOther(const int span_lo, const int span_hi) const
   {
@@ -757,6 +748,12 @@ class Wire
   // bend. A pin joins nothing: the end on it stays, as if the pin stood a
   // spacing off.
   bool endJoined(int end_at, int tip_lo, int tip_hi) const;
+
+  // Whether the wire keeps the end at `end_at` that `box`, of its net and
+  // layer, reaches: a pad and a wire, one within the other's width, that
+  // end there together have one line end between them, and the one that
+  // counts their overlap keeps it.
+  bool keepsSharedEnd(int box, int end_at) const;
 
   // The low (or high) end of box `box` of this layer along this wire.
   // Boxes past the wire's reaches are left out, so that the result
@@ -2157,7 +2154,7 @@ bool Wire::endJoined(const int end_at, const int tip_lo, const int tip_hi) const
                                  > std::max(side_lo_, lo(shape, across_));
     const bool reaches
         = lo(shape, along_) <= end_at && hi(shape, along_) >= end_at;
-    if (overlaps_across && reaches) {
+    if (overlaps_across && reaches && !keepsSharedEnd(box, end_at)) {
       return true;
     }
   }
@@ -2176,6 +2173,45 @@ bool Wire::endJoined(const int end_at, const int tip_lo, const int tip_hi) const
     }
   }
   return false;
+}
+
+bool Wire::dominates(const int box) const
+{
+  if (boxes_[box].pin) {
+    return false;
+  }
+  const odb::Rect& other = boxes_[box].rect;
+  const odb::Rect& own = shape_.rect;
+  const bool other_pad = isPad(other);
+  const bool own_pad = isPad(own);
+  if (other_pad != own_pad) {
+    const odb::Orientation2D across
+        = (own_pad ? other : own).getDir().turn_90();
+    const int other_width = other.high(across) - other.low(across);
+    const int own_width = own.high(across) - own.low(across);
+    return other_width != own_width ? other_width > own_width : own_pad;
+  }
+  if (other_pad && other.minDXDY() != own.minDXDY()) {
+    return other.minDXDY() > own.minDXDY();
+  }
+  const int other_length = other.maxDXDY();
+  const int own_length = own.maxDXDY();
+  return other_length > own_length
+         || (other_length == own_length && box < self_);
+}
+
+bool Wire::keepsSharedEnd(const int box, const int end_at) const
+{
+  const EvalBox& shape = boxes_[box];
+  if (isPad(shape.rect) == isPad(shape_.rect)) {
+    return false;
+  }
+  const bool ends_together = end_at == end_lo_ ? lo(shape, along_) == end_at
+                                               : hi(shape, along_) == end_at;
+  const bool within
+      = (lo(shape, across_) <= side_lo_ && hi(shape, across_) >= side_hi_)
+        || (lo(shape, across_) >= side_lo_ && hi(shape, across_) <= side_hi_);
+  return ends_together && within && !dominates(box);
 }
 
 BoxEnd Wire::boxEnd(const int box, const bool at_lo) const
@@ -2599,9 +2635,7 @@ std::map<int, std::vector<Junction>> findJunctions(
 {
   std::map<int, std::vector<Junction>> junctions;
   auto longAxis = [](const EvalBox& box) { return box.rect.getDir(); };
-  auto isWire = [&](const EvalBox& box) {
-    return box.rect.maxDXDY() >= 2 * int64_t{box.rect.minDXDY()};
-  };
+  auto isWire = [](const EvalBox& box) { return !isPad(box.rect); };
   for (size_t i = 0; i < target.size(); i++) {
     const int first = target[i];
     const EvalBox& first_box = boxes[first];
@@ -2659,10 +2693,49 @@ std::map<int, std::vector<Junction>> findJunctions(
   return junctions;
 }
 
+// The axis a pad takes from its net's wires: that of the wires among `near`
+// that overlap box `i` on its layer, when `i` is a pad and not a pin and
+// they all run one way. The parts of such a pad beside a wire then widen the
+// wire there, and are not line ends of their own.
+std::optional<odb::Orientation2D> padAxis(const int i,
+                                          const std::vector<EvalBox>& boxes,
+                                          const std::span<const int> near)
+{
+  const EvalBox& pad = boxes[i];
+  if (pad.pin || !isPad(pad.rect)) {
+    return std::nullopt;
+  }
+  std::optional<odb::Orientation2D> axis;
+  for (const int other : near) {
+    const EvalBox& box = boxes[other];
+    if (other == i || box.net != pad.net || box.layer != pad.layer || box.pin
+        || isPad(box.rect) || !box.rect.overlaps(pad.rect)) {
+      continue;
+    }
+    if (axis && *axis != box.rect.getDir()) {
+      return std::nullopt;
+    }
+    axis = box.rect.getDir();
+  }
+  return axis;
+}
+
+// Places the parts of `out` from `first` on at the center of `rect` along
+// its long axis, the axis a Contribution's `at` is along (x for a square):
+// those of a box estimated along another axis.
+void placeAtCenter(const odb::Rect& rect,
+                   const size_t first,
+                   std::vector<Contribution>& out)
+{
+  const int center
+      = rect.getDir() == odb::horizontal ? rect.xCenter() : rect.yCenter();
+  for (size_t k = first; k < out.size(); k++) {
+    out[k].at = center;
+  }
+}
+
 // Estimates the square box `i`, which has no long axis: the mean of it
-// estimated along each, placed at its center. `at` is along x for either
-// estimate, the axis a Contribution takes as a square's long one
-// (dx >= dy).
+// estimated along each, placed at its center.
 void estimateSquare(const int i,
                     const std::vector<EvalBox>& boxes,
                     const std::vector<int>& near,
@@ -2683,8 +2756,8 @@ void estimateSquare(const int i,
     wire.estimate();
     for (size_t k = start; k < out.size(); k++) {
       out[k].value /= 2;
-      out[k].at = boxes[i].rect.xCenter();
     }
+    placeAtCenter(boxes[i].rect, start, out);
   }
 }
 
@@ -2804,10 +2877,21 @@ void Evaluator::gather(const std::vector<EvalBox>& boxes,
 {
   const EvalBox& shape = boxes[box];
   const auto base = static_cast<std::ptrdiff_t>(out.size());
+  // A pad's axis comes from the wires overlapping it, which are among the
+  // boxes gathered along either axis.
+  std::optional<odb::Orientation2D> pad_axis;
+  if (!shape.pin && isPad(shape.rect)) {
+    around.overlapping(shape.layer, shape.rect, out);
+    pad_axis = padAxis(
+        box, boxes, std::span(out).subspan(static_cast<size_t>(base)));
+  }
   for (const odb::Orientation2D axis : {odb::horizontal, odb::vertical}) {
-    // A square is estimated along both axes.
-    if (axis == odb::horizontal ? shape.rect.dx() >= shape.rect.dy()
-                                : shape.rect.dy() >= shape.rect.dx()) {
+    // A box is estimated along its long axis, a pad on wires along theirs,
+    // and any other square along both.
+    const bool long_axis = axis == odb::horizontal
+                               ? shape.rect.dx() >= shape.rect.dy()
+                               : shape.rect.dy() >= shape.rect.dx();
+    if (pad_axis ? axis == *pad_axis : long_axis) {
       gatherOwnLayer(boxes, shape, axis, around, out);
       gatherOtherLayers(shape, axis, around, out);
     }
@@ -3026,12 +3110,19 @@ void Evaluator::evaluate(const std::vector<EvalBox>& boxes,
     near.clear();
     candidates(box, near);
     const odb::Rect& rect = boxes[box].rect;
-    if (rect.dx() == rect.dy()) {
+    const std::optional<odb::Orientation2D> pad_axis
+        = padAxis(box, boxes, near);
+    if (!pad_axis && rect.dx() == rect.dy()) {
       estimateSquare(box, boxes, near, context, out, count);
       continue;
     }
-    Wire wire(box, boxes, near, context, out, count, rect.getDir());
+    const odb::Orientation2D axis = pad_axis.value_or(rect.getDir());
+    const size_t first_part = out.size();
+    Wire wire(box, boxes, near, context, out, count, axis);
     wire.estimate();
+    if (axis != rect.getDir()) {
+      placeAtCenter(rect, first_part, out);
+    }
     const auto found = junctions.find(box);
     if (found != junctions.end()) {
       for (const Junction& junction : found->second) {
@@ -3045,8 +3136,7 @@ void Evaluator::evaluate(const std::vector<EvalBox>& boxes,
 std::vector<int> mergePads(std::vector<EvalBox>& boxes, const size_t first)
 {
   auto pad = [](const EvalBox& box) {
-    return box.layer >= 0 && !box.pin
-           && box.rect.maxDXDY() < 2 * int64_t{box.rect.minDXDY()};
+    return box.layer >= 0 && !box.pin && isPad(box.rect);
   };
   // The pads by net, layer and left edge; each absorbs the pads after it
   // that start before it ends.
