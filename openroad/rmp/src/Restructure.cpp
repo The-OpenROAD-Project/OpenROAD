@@ -29,7 +29,9 @@
 #include "cut/blif.h"
 #include "db_sta/dbSta.hh"
 #include "genetic_strategy.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -146,7 +148,22 @@ void Restructure::run(char* liberty_file_name,
   getBlob(max_depth);
 
   if (!path_insts_.empty()) {
-    runABC();
+    if (open_sta_->getDbNetwork()->hasHierarchy()) {
+      // One ABC run for the instances of each module.  The gates that replace
+      // them are made in that module, and no module port changes.
+      odb::PtrMap<odb::dbModule, odb::PtrSet<odb::dbInst>> module_insts;
+      for (odb::dbInst* inst : path_insts_) {
+        module_insts[inst->getModule()].insert(inst);
+      }
+      for (const auto& [module, insts] : module_insts) {
+        logger_->report("Restructuring {} instances of module {}.",
+                        insts.size(),
+                        module->getName());
+        runABC(insts);
+      }
+    } else {
+      runABC(path_insts_);
+    }
 
     postABC(worst_slack);
   }
@@ -182,7 +199,7 @@ void Restructure::getBlob(unsigned max_depth)
   }
 }
 
-void Restructure::runABC()
+void Restructure::runABC(const odb::PtrSet<odb::dbInst>& insts)
 {
   const std::string prefix
       = work_dir_name_ + std::string(block_->getConstName());
@@ -198,7 +215,7 @@ void Restructure::runABC()
 
   Blif blif(
       logger_, open_sta_, locell_, loport_, hicell_, hiport_, ++blif_call_id_);
-  blif.setReplaceableInstances(path_insts_);
+  blif.setReplaceableInstances(insts);
   blif.writeBlif(input_blif_file_name_.c_str(), !is_area_mode_);
   debugPrint(
       logger_, RMP, "remap", 1, "Writing blif file {}", input_blif_file_name_);
@@ -493,11 +510,33 @@ void Restructure::removeConstCells()
                      const_master->getName(),
                      inst_name,
                      inst->getName());
-          auto new_inst
-              = odb::dbInst::create(block_, const_master, inst_name.c_str());
+          // With hierarchy the tie cell goes in the module of the instance,
+          // under the path of that module.  The uniquify type is an object:
+          // the bare enum value converts to the physical_only bool of
+          // another create().
+          const odb::dbNameUniquifyType if_needed(
+              odb::dbNameUniquifyType::IF_NEEDED);
+          odb::dbInst* new_inst
+              = open_sta_->getDbNetwork()->hasHierarchy()
+                    ? odb::dbInst::create(block_,
+                                          const_master,
+                                          inst_name.c_str(),
+                                          if_needed,
+                                          inst->getModule())
+                    : odb::dbInst::create(
+                          block_, const_master, inst_name.c_str());
           if (new_inst) {
+            // The tie cell is connected first: the hierarchical nets of a
+            // net lose it when its last pin leaves.  It takes the
+            // hierarchical net of the pin it replaces: a net can have more
+            // than one in a module.
+            odb::dbITerm* tie_pin = new_inst->getITerm(const_port);
+            if (odb::dbModNet* mod_net = iterm->getModNet()) {
+              tie_pin->connect(net, mod_net);
+            } else {
+              tie_pin->connect(net);
+            }
             iterm->disconnect();
-            new_inst->getITerm(const_port)->connect(net);
           } else {
             logger_->warn(RMP, 9, "Could not create instance {}.", inst_name);
           }

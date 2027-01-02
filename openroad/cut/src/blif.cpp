@@ -53,7 +53,7 @@ Blif::Blif(utl::Logger* logger,
   open_sta_ = sta;
 }
 
-void Blif::setReplaceableInstances(odb::PtrSet<odb::dbInst>& insts)
+void Blif::setReplaceableInstances(const odb::PtrSet<odb::dbInst>& insts)
 {
   instances_to_optimize_ = insts;
 }
@@ -101,6 +101,29 @@ void preprocessString(std::string& s)
 }
 
 }  // namespace
+
+// Where the gates of a parsed blif go.
+struct BlifInsertion
+{
+  odb::dbBlock* block = nullptr;
+  // The module of the replaced instances with hierarchy, otherwise null.
+  odb::dbModule* module = nullptr;
+  // With hierarchy, the names of the inputs, outputs, and clocks of the blif.
+  std::set<std::string> interface_nets;
+  // The last number used in an instance name, for each master.
+  std::map<std::string, int> inst_ids;
+  // With hierarchy, the nets made for the blif nets that the block does not
+  // have, by blif name.
+  std::map<std::string, odb::dbNet*> new_nets;
+  // The nets that lost their last pin with the replaced instances and that
+  // go on through a module port, with their hierarchical net in the module.
+  odb::PtrMap<odb::dbNet, odb::dbModNet*> port_nets;
+  // With hierarchy, the hierarchical net of a replaced pin that drove a net,
+  // and of one that read it.  A net can have more than one hierarchical net
+  // in a module.
+  odb::PtrMap<odb::dbNet, odb::dbModNet*> driver_mod_nets;
+  odb::PtrMap<odb::dbNet, odb::dbModNet*> load_mod_nets;
+};
 
 // Nets and gate lines collected while writing a blif.
 struct BlifNetlist
@@ -226,6 +249,19 @@ void Blif::classifyNet(odb::dbITerm* iterm,
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
   const odb::dbIoType io_type = iterm->getIoType();
+
+  // With hierarchy, a net that the cut drives and that leaves the module
+  // through a port, or enters a module instance, is an output even when
+  // nothing reads it there: the module keeps driving each of its ports.
+  if (io_type == odb::dbIoType::OUTPUT) {
+    const odb::dbModNet* mod_net = iterm->getModNet();
+    if (mod_net != nullptr
+        && (!mod_net->getModBTerms().empty()
+            || !mod_net->getModITerms().empty())) {
+      netlist.outputs.insert(net_name);
+      addRequired(pin, net_name);
+    }
+  }
 
   // The net is a primary input/output if it only connects to this iterm or
   // if it connects to an instance outside the cut.
@@ -425,14 +461,55 @@ bool Blif::readBlif(const char* file_name, odb::dbBlock* block)
                 blif.getCombGateCount(),
                 blif.getFlopCount());
 
+  BlifInsertion insertion;
+  insertion.block = block;
+  if (open_sta_->getDbNetwork()->hasHierarchy()
+      && !instances_to_optimize_.empty()) {
+    insertion.module = (*instances_to_optimize_.begin())->getModule();
+    insertion.interface_nets.insert(blif.getInputs().begin(),
+                                    blif.getInputs().end());
+    insertion.interface_nets.insert(blif.getOutputs().begin(),
+                                    blif.getOutputs().end());
+    insertion.interface_nets.insert(blif.getClocks().begin(),
+                                    blif.getClocks().end());
+  }
+
+  for (const odb::dbInst* inst : instances_to_optimize_) {
+    if (insertion.module != nullptr && inst->getModule() != insertion.module) {
+      logger_->error(CUT,
+                     56,
+                     "Instance {} is not in module {} of the other instances "
+                     "that the blif replaces.",
+                     inst->getName(),
+                     insertion.module->getName());
+    }
+  }
+
   for (auto& inst : instances_to_optimize_) {
     odb::PtrSet<odb::dbNet> connected_nets;
     auto iterms = inst->getITerms();
     for (auto iterm : iterms) {
       auto net = iterm->getNet();
+      odb::dbModNet* mod_net = iterm->getModNet();
+      if (net != nullptr && mod_net != nullptr) {
+        if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+          insertion.driver_mod_nets[net] = mod_net;
+        } else {
+          insertion.load_mod_nets.emplace(net, mod_net);
+        }
+      }
       iterm->disconnect();
       if (net && net->getITerms().empty() && net->getBTerms().empty()) {
-        odb::dbNet::destroy(net);
+        // A net that goes on through a module port is kept.  Its hierarchical
+        // nets lost it with its last pin, and get it back with the first pin
+        // that is connected to both.
+        if (mod_net != nullptr && mod_net->connectionCount() > 0) {
+          insertion.port_nets[net] = mod_net;
+        } else {
+          insertion.driver_mod_nets.erase(net);
+          insertion.load_mod_nets.erase(net);
+          odb::dbNet::destroy(net);
+        }
       }
     }
     odb::dbInst::destroy(inst);
@@ -441,26 +518,29 @@ bool Blif::readBlif(const char* file_name, odb::dbBlock* block)
   // Create and connect new instances
   const std::vector<Gate>& gates = blif.getGates();
   logger_->info(CUT, 8, "Inserting {} new instances.", gates.size());
-  std::map<std::string, int> inst_ids;
-
   for (const Gate& gate : gates) {
-    insertGate(gate, block, inst_ids);
+    insertGate(gate, insertion);
+  }
+
+  // A kept net that no new gate is connected to has no pin.
+  for (const auto& [net, mod_net] : insertion.port_nets) {
+    if (net->getITerms().empty() && net->getBTerms().empty()) {
+      odb::dbNet::destroy(net);
+    }
   }
 
   return true;
 }
 
-void Blif::insertGate(const Gate& gate,
-                      odb::dbBlock* block,
-                      std::map<std::string, int>& inst_ids)
+void Blif::insertGate(const Gate& gate, BlifInsertion& insertion)
 {
   const std::string& master_name = gate.master;
-  odb::dbDatabase* db = block->getDb();
+  odb::dbDatabase* db = insertion.block->getDb();
   odb::dbMaster* master = db->findMaster(master_name.c_str());
 
   if (master == nullptr
       && (master_name == "_const0_" || master_name == "_const1_")) {
-    insertTieCell(gate, block, inst_ids);
+    insertTieCell(gate, insertion);
     return;
   }
 
@@ -472,8 +552,8 @@ void Blif::insertGate(const Gate& gate,
     return;
   }
 
-  const std::string inst_name = uniqueInstName(master_name, block, inst_ids);
-  odb::dbInst* new_inst = odb::dbInst::create(block, master, inst_name.c_str());
+  std::string inst_name;
+  odb::dbInst* new_inst = makeInst(master, insertion, inst_name);
 
   if (new_inst == nullptr) {
     logger_->error(CUT,
@@ -534,13 +614,11 @@ void Blif::insertGate(const Gate& gate,
                      mterm_name,
                      net_name);
     }
-    iterm->connect(findOrCreateNet(net_name, block));
+    connect(iterm, findOrCreateNet(net_name, insertion), insertion);
   }
 }
 
-void Blif::insertTieCell(const Gate& gate,
-                         odb::dbBlock* block,
-                         std::map<std::string, int>& inst_ids)
+void Blif::insertTieCell(const Gate& gate, BlifInsertion& insertion)
 {
   const std::string& master_name = gate.master;
   if (gate.connections.empty()) {
@@ -558,7 +636,8 @@ void Blif::insertTieCell(const Gate& gate,
   const std::string& const_master = is_const0 ? const0_cell_ : const1_cell_;
   const std::string& const_port
       = is_const0 ? const0_cell_port_ : const1_cell_port_;
-  odb::dbMaster* master = block->getDb()->findMaster(const_master.c_str());
+  odb::dbMaster* master
+      = insertion.block->getDb()->findMaster(const_master.c_str());
   if (master == nullptr) {
     logger_->error(CUT,
                    52,
@@ -568,8 +647,8 @@ void Blif::insertTieCell(const Gate& gate,
                    net_name,
                    is_const0 ? "lo" : "hi");
   }
-  const std::string inst_name = uniqueInstName(const_master, block, inst_ids);
-  odb::dbInst* new_inst = odb::dbInst::create(block, master, inst_name.c_str());
+  std::string inst_name;
+  odb::dbInst* new_inst = makeInst(master, insertion, inst_name);
   if (new_inst == nullptr) {
     logger_->error(CUT,
                    54,
@@ -582,35 +661,100 @@ void Blif::insertTieCell(const Gate& gate,
     logger_->error(
         CUT, 53, "Tie cell {} has no pin {}.", const_master, const_port);
   }
-  iterm->connect(findOrCreateNet(net_name, block));
+  connect(iterm, findOrCreateNet(net_name, insertion), insertion);
+}
+
+void Blif::connect(odb::dbITerm* iterm,
+                   odb::dbNet* net,
+                   const BlifInsertion& insertion) const
+{
+  // A new pin takes the hierarchical net of a pin that it replaces.
+  const auto& mod_nets = iterm->getIoType() == odb::dbIoType::OUTPUT
+                             ? insertion.driver_mod_nets
+                             : insertion.load_mod_nets;
+  const auto replaced = mod_nets.find(net);
+  if (replaced != mod_nets.end()) {
+    iterm->connect(net, replaced->second);
+    return;
+  }
+  const auto port_net = insertion.port_nets.find(net);
+  if (port_net == insertion.port_nets.end()) {
+    iterm->connect(net);
+  } else {
+    iterm->connect(net, port_net->second);
+  }
+}
+
+odb::dbInst* Blif::makeInst(odb::dbMaster* master,
+                            BlifInsertion& insertion,
+                            std::string& inst_name) const
+{
+  inst_name = uniqueInstName(master->getName(), insertion);
+  if (insertion.module == nullptr) {
+    return odb::dbInst::create(insertion.block, master, inst_name.c_str());
+  }
+  // The name of an instance in a module starts with the path of the module.
+  // The uniquify type is an object: the bare enum value converts to the
+  // physical_only bool of another create().
+  const odb::dbNameUniquifyType if_needed(odb::dbNameUniquifyType::IF_NEEDED);
+  odb::dbInst* inst = odb::dbInst::create(
+      insertion.block, master, inst_name.c_str(), if_needed, insertion.module);
+  if (inst != nullptr) {
+    inst_name = inst->getName();
+  }
+  return inst;
 }
 
 std::string Blif::uniqueInstName(const std::string& master_name,
-                                 odb::dbBlock* block,
-                                 std::map<std::string, int>& inst_ids) const
+                                 BlifInsertion& insertion) const
 {
-  int& id = inst_ids[master_name];
+  int& id = insertion.inst_ids[master_name];
   std::string inst_name;
   do {
     ++id;
     inst_name = fmt::format("{}_{}_{}", master_name, call_id_, id);
-  } while (block->findInst(inst_name.c_str()));
+  } while (insertion.block->findInst(inst_name.c_str()));
   return inst_name;
 }
 
 odb::dbNet* Blif::findOrCreateNet(const std::string& net_name,
-                                  odb::dbBlock* block) const
+                                  BlifInsertion& insertion) const
 {
-  odb::dbNet* net = block->findNet(net_name.c_str());
+  odb::dbBlock* block = insertion.block;
+  // With hierarchy only a net of the blif's interface is a net of the block:
+  // a net of another module may have the name of a net inside the blif.
+  odb::dbNet* net = nullptr;
+  if (insertion.module == nullptr
+      || insertion.interface_nets.contains(net_name)) {
+    net = block->findNet(net_name.c_str());
+  }
   if (net != nullptr) {
     return net;
   }
   const std::string prefixed_name = fmt::format("or_{}{}", call_id_, net_name);
-  net = block->findNet(prefixed_name.c_str());
-  if (net == nullptr) {
-    net = odb::dbNet::create(block, prefixed_name.c_str());
+  if (insertion.module == nullptr) {
+    net = block->findNet(prefixed_name.c_str());
+    if (net == nullptr) {
+      net = odb::dbNet::create(block, prefixed_name.c_str());
+    }
+    return net;
   }
-  return net;
+
+  // The name of a net in a module starts with the path of the module, so the
+  // net is kept by its blif name.
+  odb::dbNet*& new_net = insertion.new_nets[net_name];
+  if (new_net == nullptr) {
+    sta::dbNetwork* network = open_sta_->getDbNetwork();
+    odb::dbModInst* mod_inst = insertion.module->getModInst();
+    sta::Instance* parent
+        = mod_inst ? network->dbToSta(mod_inst) : network->topInstance();
+    // The blif name may be a path, which a name inside a module is not.
+    std::string base_name = prefixed_name;
+    std::ranges::replace(base_name, block->getHierarchyDelimiter(), '_');
+    new_net = network->flatNet(network->makeNet(
+        base_name, parent, odb::dbNameUniquifyType::IF_NEEDED));
+  }
+  return new_net;
 }
 
 float Blif::getRequiredTime(sta::Pin* term, bool is_rise)
