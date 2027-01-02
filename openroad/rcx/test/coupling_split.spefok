@@ -1,0 +1,57 @@
+*SPEF "ieee 1481-1999"
+*DESIGN "two_wires"
+*DATE "11:40:38 Thursday December 31, 2026"
+*VENDOR "The OpenROAD Project"
+*PROGRAM "OpenROAD"
+*VERSION "bazel-nostamp"
+*DESIGN_FLOW "NAME_SCOPE LOCAL" "PIN_CAP NONE"
+*DIVIDER /
+*DELIMITER :
+*BUS_DELIMITER []
+*T_UNIT 1 NS
+*C_UNIT 1 PF
+*R_UNIT 1 OHM
+*L_UNIT 1 HENRY
+
+*NAME_MAP
+*1 e
+*2 f
+
+*PORTS
+e_in I
+e_out O
+f_in I
+f_out O
+
+*D_NET *1 0.0109434
+*CONN
+*P e_out O *C 110.000000 5.110000
+*P e_in I *C 10.000000 5.110000
+*CAP
+1 e_out 0.00204965
+2 e_in 0.00204965
+3 e_in f_in 0.00171222
+4 e_in *2:4 0.00170982
+5 e_out f_out 0.00170982
+6 e_out *2:4 0.00171222
+*RES
+1 e_in e_out 357.393 
+*END
+
+*D_NET *2 0.0109456
+*CONN
+*P f_out O *C 110.000000 5.250000
+*P f_in I *C 10.000000 5.250000
+*N *2:4 *C 60.000000 5.250000
+*CAP
+1 f_out 0.0010252
+2 f_in 0.00102554
+3 *2:4 0.00205074
+4 e_in f_in 0.00171222
+5 e_in *2:4 0.00170982
+6 e_out f_out 0.00170982
+7 e_out *2:4 0.00171222
+*RES
+1 f_in *2:4 178.822 
+2 *2:4 f_out 178.822 
+*END

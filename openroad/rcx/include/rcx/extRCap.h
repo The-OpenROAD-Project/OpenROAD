@@ -49,6 +49,17 @@ using CoupleOptions = std::array<int, 21>;
 using CoupleAndCompute = void (*)(CoupleOptions&, void*);
 using WidthsPerLevelMap = std::map<int, std::set<int>>;
 
+// Coupling capacitances created for a pair of RC segments. Cross-net
+// coupling is split between source-to-source and target-to-target segments;
+// same-net or degenerate coupling uses only the target segment.
+struct CouplingCaps
+{
+  odb::dbCCSeg* source = nullptr;
+  odb::dbCCSeg* target = nullptr;
+
+  bool empty() const { return source == nullptr && target == nullptr; }
+};
+
 class extDistRC
 {
  public:
@@ -1247,8 +1258,8 @@ class extMeasure
                        uint32_t trackn,
                        Array1D<SEQ*>* residueSeq);
 
-  odb::dbCCSeg* makeCcap(odb::dbRSeg* rseg1, odb::dbRSeg* rseg2, double ccCap);
-  void addCCcap(odb::dbCCSeg* ccap, double v, uint32_t model);
+  bool keepCoupling(odb::dbRSeg* rseg1, odb::dbRSeg* rseg2, double ccCap);
+  void addCCcap(const CouplingCaps& caps, double v, uint32_t model);
   void addFringe(odb::dbRSeg* rseg1,
                  odb::dbRSeg* rseg2,
                  double frCap,
@@ -2054,6 +2065,17 @@ class extMain
                       bool includeCoupling,
                       bool includeDiag = false);
   void updateCCCap(odb::dbRSeg* rseg1, odb::dbRSeg* rseg2, double ccCap);
+  // Creates (or reuses) the coupling caps for a pair of RC segments so that
+  // consecutive corner updates do not repeat the lookup.
+  CouplingCaps createCouplingCaps(odb::dbRSeg* rseg1, odb::dbRSeg* rseg2);
+  // Adds cap to coupling caps at corner. Cross-net coupling is split equally
+  // between the two source and the two target nodes; same-net coupling keeps
+  // a single target-to-target segment.
+  double addCouplingCaps(const CouplingCaps& caps, int corner, double cap);
+  double addCouplingCaps(odb::dbRSeg* rseg1,
+                         odb::dbRSeg* rseg2,
+                         int corner,
+                         double cap);
   double measureOverUnderCap(extMeasure* m, int x1, int y1, int x2, int y2);
 
   extRCModel* getRCmodel(uint32_t n);

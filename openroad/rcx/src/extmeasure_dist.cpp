@@ -78,6 +78,18 @@ void extMeasureRC::measureRC_ids_flags(CoupleOptions& options)
     }
   }
 }
+CouplingCaps extMeasureRC::getCouplingCaps(dbRSeg* rseg1, dbRSeg* rseg2)
+{
+  if (!_coupling_cache_valid || rseg1 != _coupling_rseg1
+      || rseg2 != _coupling_rseg2) {
+    _coupling_caps = _extMain->createCouplingCaps(rseg1, rseg2);
+    _coupling_rseg1 = rseg1;
+    _coupling_rseg2 = rseg2;
+    _coupling_cache_valid = true;
+  }
+  return _coupling_caps;
+}
+
 bool extMeasureRC::updateCoupCap(dbRSeg* rseg1,
                                  dbRSeg* rseg2,
                                  int jj,
@@ -85,24 +97,21 @@ bool extMeasureRC::updateCoupCap(dbRSeg* rseg1,
                                  const char* dbg_msg)
 {
   if (rseg1 != nullptr && rseg2 != nullptr) {
-    dbCCSeg* ccap
-        = dbCCSeg::create(dbCapNode::getCapNode(_block, rseg1->getTargetNode()),
-                          dbCapNode::getCapNode(_block, rseg2->getTargetNode()),
-                          true);
-    ccap->addCapacitance(v, jj);
+    const CouplingCaps caps = getCouplingCaps(rseg1, rseg2);
+    const double total = _extMain->addCouplingCaps(caps, jj, v);
     if (IsDebugNet()) {
       DebugUpdateCC(stdout,
                     dbg_msg,
                     rseg1->getId(),
                     rseg2->getId(),
                     _rc[jj]->getCoupling(),
-                    ccap->getCapacitance());
+                    total);
       DebugUpdateCC(_debugFP,
                     dbg_msg,
                     rseg1->getId(),
                     rseg2->getId(),
                     _rc[jj]->getCoupling(),
-                    ccap->getCapacitance());
+                    total);
     }
     return true;
   }

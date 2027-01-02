@@ -1487,7 +1487,7 @@ void extMeasureRC::OpenEnded1(extSegment* cc,
   dbRSeg* rseg2 = cc->_down != nullptr ? GetRSeg(cc->_down->getRsegId())
                                        : GetRSeg(cc->_up->getRsegId());
 
-  dbCCSeg* ccCap = nullptr;
+  CouplingCaps caps;
   for (uint32_t ii = 0; ii < _metRCTable.getCnt(); ii++) {
     extMetRCTable* rcModel = _metRCTable.get(ii);
     extDistRC* rc = OverUnderRC(rcModel,
@@ -1509,13 +1509,11 @@ void extMeasureRC::OpenEnded1(extSegment* cc,
     _extMain->updateTotalCap(rseg, fr2, ii);
 
     if (CHECK_COUPLING_THRESHOLD) {
-      if (ii == 0) {
-        // check if the cap value is over the couplingThreshold, then create
-        // coupling cap object dbCCSeg
-        ccCap = makeCcap(rseg, rseg2, cc);
+      if (ii == 0 && keepCoupling(rseg, rseg2, cc)) {
+        caps = _extMain->createCouplingCaps(rseg, rseg2);
       }
-      if (ccCap != nullptr) {
-        addCCcap(ccCap, cc / 2, ii);
+      if (!caps.empty()) {
+        addCCcap(caps, cc / 2, ii);
       } else {
         addFringe(rseg, rseg2, cc / 2, ii);
       }
@@ -1538,8 +1536,8 @@ void extMeasureRC::OverUnder(extSegment* cc,
   dbRSeg* rseg_down = GetRSeg(cc->_down->getRsegId());
   dbRSeg* rseg_up = GetRSeg(cc->_up->getRsegId());
 
-  dbCCSeg* ccCap_up = nullptr;
-  dbCCSeg* ccCap_down = nullptr;
+  CouplingCaps caps_up;
+  CouplingCaps caps_down;
   for (uint32_t ii = 0; ii < _metRCTable.getCnt(); ii++) {
     extMetRCTable* rcModel = _metRCTable.get(ii);
     extDistRC* rc_up = OverUnderRC(rcModel,
@@ -1569,19 +1567,21 @@ void extMeasureRC::OverUnder(extSegment* cc,
 
     if (CHECK_COUPLING_THRESHOLD) {
       if (ii == 0) {
-        // check if the cap value is over the couplingThreshold, then create
-        // coupling cap object dbCCSeg
-        ccCap_up = makeCcap(rseg, rseg_up, cc_up);
-        ccCap_down = makeCcap(rseg, rseg_down, cc_down);
+        if (keepCoupling(rseg, rseg_up, cc_up)) {
+          caps_up = _extMain->createCouplingCaps(rseg, rseg_up);
+        }
+        if (keepCoupling(rseg, rseg_down, cc_down)) {
+          caps_down = _extMain->createCouplingCaps(rseg, rseg_down);
+        }
       }
-      if (ccCap_up != nullptr) {
-        addCCcap(ccCap_up, cc_up / 2, ii);
+      if (!caps_up.empty()) {
+        addCCcap(caps_up, cc_up / 2, ii);
       } else {
         addFringe(rseg, rseg_up, cc_up / 2, ii);
       }
 
-      if (ccCap_down != nullptr) {
-        addCCcap(ccCap_down, cc_down / 2, ii);
+      if (!caps_down.empty()) {
+        addCCcap(caps_down, cc_down / 2, ii);
       } else {
         addFringe(rseg, rseg_down, cc_down / 2, ii);
       }
@@ -1607,8 +1607,8 @@ void extMeasureRC::Model1(extSegment* cc,
   int dist = cc->_dist;
   dist = std::max(dist, cc->_dist_down);
 
-  dbCCSeg* ccCap_up = nullptr;
-  dbCCSeg* ccCap_down = nullptr;
+  CouplingCaps caps_up;
+  CouplingCaps caps_down;
   for (uint32_t ii = 0; ii < _metRCTable.getCnt(); ii++) {
     extMetRCTable* rcModel = _metRCTable.get(ii);
     extDistRC* rc_up = OverUnderRC(rcModel,
@@ -1649,19 +1649,21 @@ void extMeasureRC::Model1(extSegment* cc,
 
     if (CHECK_COUPLING_THRESHOLD) {
       if (ii == 0) {
-        // check if the cap value is over the couplingThreshold, then create
-        // coupling cap object dbCCSeg
-        ccCap_up = makeCcap(rseg1, rseg_up, cc_up);
-        ccCap_down = makeCcap(rseg1, rseg_down, cc_down);
+        if (keepCoupling(rseg1, rseg_up, cc_up)) {
+          caps_up = _extMain->createCouplingCaps(rseg1, rseg_up);
+        }
+        if (keepCoupling(rseg1, rseg_down, cc_down)) {
+          caps_down = _extMain->createCouplingCaps(rseg1, rseg_down);
+        }
       }
-      if (ccCap_up != nullptr) {
-        addCCcap(ccCap_up, cc_up / 2, ii);
+      if (!caps_up.empty()) {
+        addCCcap(caps_up, cc_up / 2, ii);
       } else {
         addFringe(rseg1, rseg_up, cc_up / 2, ii);
       }
 
-      if (ccCap_down != nullptr) {
-        addCCcap(ccCap_down, cc_down / 2, ii);
+      if (!caps_down.empty()) {
+        addCCcap(caps_down, cc_down / 2, ii);
       } else {
         addFringe(rseg1, rseg_down, cc_down / 2, ii);
       }
@@ -1677,18 +1679,15 @@ double extMeasureRC::updateCoupCap(dbRSeg* rseg1,
                                    double v)
 {
   if (rseg2 == nullptr) {
-    double tot = _extMain->updateTotalCap(rseg1, v, jj);
-    return tot;
+    return _extMain->updateTotalCap(rseg1, v, jj);
   }
-  dbCCSeg* ccap
-      = dbCCSeg::create(dbCapNode::getCapNode(_block, rseg1->getTargetNode()),
-                        dbCapNode::getCapNode(_block, rseg2->getTargetNode()),
-                        true);
+  if (rseg1 == nullptr) {
+    return _extMain->updateTotalCap(rseg2, v, jj);
+  }
 
+  const CouplingCaps caps = getCouplingCaps(rseg1, rseg2);
   v /= 2;
-  ccap->addCapacitance(v, jj);
-
-  double cc = ccap->getCapacitance(jj);
+  const double cc = _extMain->addCouplingCaps(caps, jj, v);
 
   _extMain->printUpdateCoup(
       rseg1->getNet()->getId(), rseg2->getNet()->getId(), v, 2 * v, cc);

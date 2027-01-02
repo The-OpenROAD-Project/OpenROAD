@@ -1,0 +1,22 @@
+[INFO ODB-0227] LEF file: sky130hs/sky130hs.tlef, created 13 layers, 25 vias
+[INFO ODB-0128] Design: two_wires_v2
+[INFO ODB-0130]     Created 4 pins.
+[INFO ODB-0133]     Created 2 nets and 0 connections.
+List of Corners (3) -- Model Version 1.2
+	0 max
+	1 typ
+	2 min
+[INFO RCX-0431] Defined process_corner max with ext_model_index 0
+[INFO RCX-0431] Defined process_corner typ with ext_model_index 1
+[INFO RCX-0431] Defined process_corner min with ext_model_index 2
+[INFO RCX-0441] Reading extraction model file rcx_v2/data/3corners.rcx.model ...
+[INFO RCX-0501] RC segment generation two_wires_v2 (max_merge_res 0.0) ...
+[INFO RCX-0502] Final 3 rc segments
+[INFO RCX-0503] Start Coupling Cap extraction two_wires_v2 ...
+[INFO RCX-0504] Coupling capacitance less than 0.0010 fF will be grounded.
+[INFO RCX-0043] 3 wires to be extracted
+100% completion --      3 wires have been extracted ----- 
+100% completion --      3 wires have been extracted ----- 
+[INFO RCX-0450] Extract 0 nets, 5 rsegs, 5 caps, 4 ccs
+[INFO RCX-0443] 2 nets finished
+No differences found.

@@ -11,4 +11,4 @@
 [INFO RCX-0439] Coupling Cap extraction met4_two_widths ...
 [INFO RCX-0440] Coupling threshhold is 0.1000 fF, coupling capacitance less than 0.1000 fF will be grounded.
 [INFO RCX-0442] 100% of 2 wires extracted
-[INFO RCX-0045] Extract 2 nets, 4 rsegs, 4 caps, 1 ccs
+[INFO RCX-0045] Extract 2 nets, 4 rsegs, 4 caps, 2 ccs

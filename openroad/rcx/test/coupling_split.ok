@@ -1,0 +1,15 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: two_wires
+[INFO ODB-0130]     Created 4 pins.
+[INFO ODB-0133]     Created 2 nets and 0 connections.
+[INFO RCX-0431] Defined process_corner X with ext_model_index 0
+[INFO RCX-0029] Defined extraction corner X
+[INFO RCX-0435] Reading extraction model file Nangate45/Nangate45.rcx_rules ...
+[INFO RCX-0436] RC segment generation two_wires (max_merge_res 50.0) ...
+[INFO RCX-0040] Final 3 rc segments
+[INFO RCX-0439] Coupling Cap extraction two_wires ...
+[INFO RCX-0440] Coupling threshhold is 0.1000 fF, coupling capacitance less than 0.1000 fF will be grounded.
+[INFO RCX-0442] 100% of 3 wires extracted
+[INFO RCX-0045] Extract 2 nets, 5 rsegs, 5 caps, 4 ccs
+[INFO RCX-0443] 2 nets finished
+No differences found.

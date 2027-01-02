@@ -1665,11 +1665,7 @@ void extMeasure::printNet(dbRSeg* rseg, uint32_t netId)
 bool extMain::updateCoupCap(dbRSeg* rseg1, dbRSeg* rseg2, int jj, double v)
 {
   if (rseg1 != nullptr && rseg2 != nullptr) {
-    dbCCSeg* ccap
-        = dbCCSeg::create(dbCapNode::getCapNode(_block, rseg1->getTargetNode()),
-                          dbCapNode::getCapNode(_block, rseg2->getTargetNode()),
-                          true);
-    ccap->addCapacitance(v, jj);
+    addCouplingCaps(rseg1, rseg2, jj, v);
     return true;
   }
   if (rseg1 != nullptr) {
@@ -1765,7 +1761,7 @@ bool extMeasure::isConnectedToBterm(dbRSeg* rseg1)
   return node2->isBTerm();
 }
 
-dbCCSeg* extMeasure::makeCcap(dbRSeg* rseg1, dbRSeg* rseg2, double ccCap)
+bool extMeasure::keepCoupling(dbRSeg* rseg1, dbRSeg* rseg2, double ccCap)
 {
   if ((rseg1 != nullptr) && (rseg2 != nullptr)
       && rseg1->getNet() != rseg2->getNet()) {  // signal nets
@@ -1774,22 +1770,20 @@ dbCCSeg* extMeasure::makeCcap(dbRSeg* rseg1, dbRSeg* rseg2, double ccCap)
 
     if (ccCap >= _extMain->_coupleThreshold) {
       _totBigCCcnt++;
-
-      dbCapNode* node1 = rseg1->getTargetCapNode();
-      dbCapNode* node2 = rseg2->getTargetCapNode();
-
-      return dbCCSeg::create(node1, node2, true);
+      return true;
     }
     _totSmallCCcnt++;
-    return nullptr;
   }
-  return nullptr;
+  return false;
 }
 
-void extMeasure::addCCcap(dbCCSeg* ccap, double v, uint32_t model)
+void extMeasure::addCCcap(const CouplingCaps& caps, double v, uint32_t model)
 {
+  if (caps.empty()) {
+    return;
+  }
   double coupling = _ccModify ? v * _ccFactor : v;
-  ccap->addCapacitance(coupling, model);
+  _extMain->addCouplingCaps(caps, model, coupling);
 }
 
 void extMeasure::addFringe(dbRSeg* rseg1,
@@ -1847,11 +1841,13 @@ void extMeasure::calcDiagRC(int rsegId1,
     rseg2 = dbRSeg::getRSeg(_block, rsegId2);
   }
 
-  dbCCSeg* ccCap = makeCcap(rseg1, rseg2, capTable[_minModelIndex]);
+  const bool keep = keepCoupling(rseg1, rseg2, capTable[_minModelIndex]);
+  const CouplingCaps caps
+      = keep ? _extMain->createCouplingCaps(rseg1, rseg2) : CouplingCaps();
 
   for (uint32_t model = 0; model < modelCnt; model++) {
-    if (ccCap != nullptr) {
-      addCCcap(ccCap, capTable[model], model);
+    if (!caps.empty()) {
+      addCCcap(caps, capTable[model], model);
     } else {
       addFringe(nullptr, rseg2, capTable[model], model);
     }
@@ -1863,12 +1859,14 @@ void extMeasure::createCap(int rsegId1, uint32_t rsegId2, double* capTable)
   dbRSeg* rseg1 = rsegId1 > 0 ? dbRSeg::getRSeg(_block, rsegId1) : nullptr;
   dbRSeg* rseg2 = rsegId2 > 0 ? dbRSeg::getRSeg(_block, rsegId2) : nullptr;
 
-  dbCCSeg* ccCap = makeCcap(rseg1, rseg2, capTable[_minModelIndex]);
+  const bool keep = keepCoupling(rseg1, rseg2, capTable[_minModelIndex]);
+  const CouplingCaps caps
+      = keep ? _extMain->createCouplingCaps(rseg1, rseg2) : CouplingCaps();
 
   uint32_t modelCnt = _metRCTable.getCnt();
   for (uint32_t model = 0; model < modelCnt; model++) {
-    if (ccCap != nullptr) {
-      addCCcap(ccCap, capTable[model], model);
+    if (!caps.empty()) {
+      addCCcap(caps, capTable[model], model);
     } else {
       _rc[model]->diag_ += capTable[model];
       addFringe(nullptr, rseg2, capTable[model], model);
@@ -2008,6 +2006,7 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
   int lenOverSub = _len - totLenCovered;
 
   uint32_t modelCnt = _metRCTable.getCnt();
+  CouplingCaps coupling_caps;
 
   for (uint32_t model = 0; model < modelCnt; model++) {
     extMetRCTable* rcModel = _metRCTable.get(model);
@@ -2063,18 +2062,14 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
         _extMain->updateRes(rseg2, res, model);
       }
 
-      dbCCSeg* ccap = nullptr;
+      bool keep_cc = false;
       bool includeCoupling = true;
       if ((rseg1 != nullptr) && (rseg2 != nullptr)) {  // signal nets
 
         _totCCcnt++;
 
         if (_rc[_minModelIndex]->coupling_ >= _extMain->_coupleThreshold) {
-          ccap = dbCCSeg::create(
-              dbCapNode::getCapNode(_block, rseg1->getTargetNode()),
-              dbCapNode::getCapNode(_block, rseg2->getTargetNode()),
-              true);
-
+          keep_cc = true;
           includeCoupling = false;
           _totBigCCcnt++;
         } else {
@@ -2082,10 +2077,13 @@ void extMeasure::calcRC(dbRSeg* rseg1, dbRSeg* rseg2, uint32_t totLenCovered)
         }
       }
       extDistRC* finalRC = _rc[model];
-      if (ccap != nullptr) {
+      if (keep_cc) {
+        if (coupling_caps.empty()) {
+          coupling_caps = _extMain->createCouplingCaps(rseg1, rseg2);
+        }
         double coupling
             = _ccModify ? finalRC->coupling_ * _ccFactor : finalRC->coupling_;
-        ccap->addCapacitance(coupling, model);
+        _extMain->addCouplingCaps(coupling_caps, model, coupling);
       }
 
       double frCap = _extMain->calcFringe(finalRC, deltaFr, includeCoupling);
@@ -2188,6 +2186,8 @@ void extMeasure::OverSubRC_dist(dbRSeg* rseg1,
     return;
   }
   _underMet = 0;
+  CouplingCaps coupling_caps;
+  bool coupling_caps_created = false;
   for (uint32_t jj = 0; jj < _metRCTable.getCnt(); jj++) {
     extMetRCTable* rcModel = _metRCTable.get(jj);
     extDistRC* rc = getOverRC(rcModel);
@@ -2220,7 +2220,15 @@ void extMeasure::OverSubRC_dist(dbRSeg* rseg1,
 
         if (_dist > 0) {  // dist based
           cc = SUB_MULT * rc->getCoupling() * lenOverSub;
-          _extMain->updateCoupCap(rseg1, rseg2, jj, cc);
+          if (rseg1 != nullptr && rseg2 != nullptr) {
+            if (!coupling_caps_created) {
+              coupling_caps = _extMain->createCouplingCaps(rseg1, rseg2);
+              coupling_caps_created = true;
+            }
+            _extMain->addCouplingCaps(coupling_caps, jj, cc);
+          } else {
+            _extMain->updateCoupCap(rseg1, rseg2, jj, cc);
+          }
         }
       }
     }
@@ -2297,6 +2305,8 @@ int extMeasure::computeAndStoreRC(dbRSeg* rseg1, dbRSeg* rseg2, int srcCovered)
   }
 
   _underMet = 0;
+  CouplingCaps coupling_caps;
+  bool coupling_caps_created = false;
 
   for (uint32_t jj = 0; jj < _metRCTable.getCnt(); jj++) {
     bool ou = false;
@@ -2307,7 +2317,15 @@ int extMeasure::computeAndStoreRC(dbRSeg* rseg1, dbRSeg* rseg2, int srcCovered)
     }
     if (_rc[jj]->coupling_ > 0) {
       ou = true;
-      _extMain->updateCoupCap(rseg1, rseg2, jj, _rc[jj]->coupling_);
+      if (rseg1 != nullptr && rseg2 != nullptr) {
+        if (!coupling_caps_created) {
+          coupling_caps = _extMain->createCouplingCaps(rseg1, rseg2);
+          coupling_caps_created = true;
+        }
+        _extMain->addCouplingCaps(coupling_caps, jj, _rc[jj]->coupling_);
+      } else {
+        _extMain->updateCoupCap(rseg1, rseg2, jj, _rc[jj]->coupling_);
+      }
     }
     if (ou && IsDebugNet()) {
       _rc[jj]->printDebugRC_values("OverUnder Total Dist");
