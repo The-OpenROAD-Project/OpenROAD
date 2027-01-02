@@ -128,9 +128,10 @@ def summarize_log(path, top):
     for entry in read_entries(path):
         runner = entry.get("runner", "<unknown>")
         wall = duration_seconds(entry.get("metrics", {}).get("executionWallTime"))
-        runners[runner] += 1
-        seconds[runner] += wall
-        if runner not in CACHE_RUNNERS:
+        cached = entry.get("cacheHit", runner in CACHE_RUNNERS)
+        runners[cached, runner] += 1
+        seconds[cached, runner] += wall
+        if not cached:
             executed.append((wall, entry.get("mnemonic", "?"), describe(entry)))
 
     total = sum(runners.values())
@@ -139,14 +140,15 @@ def summarize_log(path, top):
         return
 
     for group, wanted in (("ran for real", False), ("served from cache", True)):
-        members = [r for r in runners if (r in CACHE_RUNNERS) == wanted]
+        members = [runner for cached, runner in runners if cached == wanted]
         if not members:
             continue
-        count = sum(runners[r] for r in members)
-        wall = sum(seconds[r] for r in members)
+        count = sum(runners[wanted, r] for r in members)
+        wall = sum(seconds[wanted, r] for r in members)
         print(f"\n  {group}: {count:,} spawns, {wall:,.1f}s of wall time")
-        for runner in sorted(members, key=lambda r: -runners[r]):
-            print(f"    {runner:<28} {runners[runner]:>8,}  {seconds[runner]:>9,.1f}s")
+        for runner in sorted(members, key=lambda r: -runners[wanted, r]):
+            key = (wanted, runner)
+            print(f"    {runner:<28} {runners[key]:>8,}  {seconds[key]:>9,.1f}s")
 
     print(
         "\n  Actions served from Bazel's own action cache never reach the\n"
