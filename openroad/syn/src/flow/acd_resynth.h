@@ -185,6 +185,17 @@ class Resynthesis : public sta::dbStaState
     float gain;
   };
 
+  // The hierarchical nets of the pins of the gates of a cone, by flat net.
+  // A new pin takes the one of a pin that it replaces: a net has two in the
+  // module when an output of the module is wired back to one of its inputs.
+  using ModNetOfNet = std::unordered_map<odb::dbNet*, odb::dbModNet*>;
+  struct ConeModNets
+  {
+    ModNetOfNet drivers;
+    ModNetOfNet loads;
+  };
+  ConeModNets coneModNets(const GateNetwork& cone);
+
   // Build `s.replacement` into the netlist and note the drivers it obsoletes.
   bool applySubstitution(const Substitution& s, ConePins& obsoleted);
   // Best over the cuts enumerated for the pin in hand

@@ -47,6 +47,21 @@ static bool isSignalOutput(odb::dbITerm* pin)
          && pin->getIoType() == odb::dbIoType::OUTPUT;
 }
 
+// Connects `pin` to `net`, on the hierarchical net that `mod_nets` holds for
+// `net` when there is one.
+static void connectOnModNet(
+    odb::dbITerm* pin,
+    odb::dbNet* net,
+    const std::unordered_map<odb::dbNet*, odb::dbModNet*>& mod_nets)
+{
+  const auto replaced = mod_nets.find(net);
+  if (replaced == mod_nets.end()) {
+    pin->connect(net);
+  } else {
+    pin->connect(net, replaced->second);
+  }
+}
+
 // Compose a cell's Liberty function over per-port truth tables
 Truth6 composeFexpr(sta::FuncExpr* f,
                     const int nvars,
@@ -455,6 +470,23 @@ void Resynthesis::resynthesizePin(const sta::Pin* head)
   }
 }
 
+Resynthesis::ConeModNets Resynthesis::coneModNets(const GateNetwork& cone)
+{
+  ConeModNets mod_nets;
+  for (const GateNode& node : cone.nodes) {
+    odb::dbITerm* driver = asDriverITerm(node.driver_pin);
+    if (driver->getModNet() != nullptr) {
+      mod_nets.drivers[driver->getNet()] = driver->getModNet();
+    }
+    for (odb::dbITerm* input : driver->getInst()->getITerms()) {
+      if (isSignalInput(input) && input->getModNet() != nullptr) {
+        mod_nets.loads.emplace(input->getNet(), input->getModNet());
+      }
+    }
+  }
+  return mod_nets;
+}
+
 bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
 {
   odb::dbBlock* block = db_network_->block();
@@ -495,33 +527,7 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
     }
   }
 
-  // The hierarchical nets of the pins of the cone, by flat net.  A new pin
-  // takes the one of a pin that it replaces: a net has two in the module
-  // when an output of the module is wired back to one of its inputs.
-  std::unordered_map<odb::dbNet*, odb::dbModNet*> driver_mod_nets;
-  std::unordered_map<odb::dbNet*, odb::dbModNet*> load_mod_nets;
-  for (const GateNode& node : s.original.nodes) {
-    odb::dbITerm* driver = asDriverITerm(node.driver_pin);
-    if (driver->getModNet() != nullptr) {
-      driver_mod_nets[driver->getNet()] = driver->getModNet();
-    }
-    for (odb::dbITerm* input : driver->getInst()->getITerms()) {
-      if (isSignalInput(input) && input->getModNet() != nullptr) {
-        load_mod_nets.emplace(input->getNet(), input->getModNet());
-      }
-    }
-  }
-  const auto connect
-      = [](odb::dbITerm* pin,
-           odb::dbNet* net,
-           const std::unordered_map<odb::dbNet*, odb::dbModNet*>& mod_nets) {
-          const auto replaced = mod_nets.find(net);
-          if (replaced == mod_nets.end()) {
-            pin->connect(net);
-          } else {
-            pin->connect(net, replaced->second);
-          }
-        };
+  const ConeModNets mod_nets = coneModNets(s.original);
 
   const odb::dbNameUniquifyType unique(odb::dbNameUniquifyType::ALWAYS);
   std::vector<odb::dbNet*> node_net(s.replacement.nodes.size(), nullptr);
@@ -541,9 +547,9 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         = it != taken_over.end()
               ? it->second
               : db_network_->flatNet(db_network_->makeNet("remap_net", parent));
-    connect(inst->getITerm(db_network_->staToDb(node.driver_port)),
-            node_net[ni],
-            driver_mod_nets);
+    connectOnModNet(inst->getITerm(db_network_->staToDb(node.driver_port)),
+                    node_net[ni],
+                    mod_nets.drivers);
 
     // Fanins go back on in the same walk over the cell's liberty ports they
     // were read off of, which is the order they are held in.
@@ -555,9 +561,9 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         continue;
       }
       const auto& [is_pi, idx] = node.fanins[fi++];
-      connect(inst->getITerm(db_network_->staToDb(port)),
-              is_pi ? leaf_nets[idx] : node_net[idx],
-              load_mod_nets);
+      connectOnModNet(inst->getITerm(db_network_->staToDb(port)),
+                      is_pi ? leaf_nets[idx] : node_net[idx],
+                      mod_nets.loads);
     }
   }
 
