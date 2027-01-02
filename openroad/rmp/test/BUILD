@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2026, The OpenROAD Authors
 
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
@@ -197,6 +198,41 @@ cc_test(
         "@abc",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "hier_fixture",
+    testonly = True,
+    srcs = ["cpp/HierFixture.cc"],
+    hdrs = ["cpp/HierFixture.h"],
+    includes = ["cpp"],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/rmp",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "TestResynthHier",
+    srcs = ["cpp/TestResynthHier.cc"],
+    data = [
+        "resynth_hier.v",
+        "resynth_hier_nested.v",
+    ],
+    deps = [
+        ":hier_fixture",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/rmp",
+        "@googletest//:gtest",
     ],
 )
 

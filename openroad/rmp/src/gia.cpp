@@ -231,28 +231,17 @@ static GiaOp::AigManager initGia(abc::Abc_Ntk_t* ntk, utl::Logger* logger)
   return WrapUnique(gia);
 }
 
-void RunGia(sta::dbSta* sta,
-            const std::vector<sta::Vertex*>& candidate_vertices,
-            cut::AbcLibrary& abc_library,
-            const std::vector<GiaOp>& gia_ops,
-            size_t resize_iters,
-            utl::UniqueName& name_generator,
-            utl::Logger* logger)
+namespace {
+
+// Runs the GIA ops on the logic of one cut and puts the result in its place.
+void RunGiaOnCut(cut::LogicCut& cut,
+                 sta::dbNetwork* network,
+                 cut::AbcLibrary& abc_library,
+                 const std::vector<GiaOp>& gia_ops,
+                 const size_t resize_iters,
+                 utl::UniqueName& name_generator,
+                 utl::Logger* logger)
 {
-  sta::dbNetwork* network = sta->getDbNetwork();
-
-  // Disable incremental timing.
-  sta->graphDelayCalc()->delaysInvalid();
-  sta->search()->arrivalsInvalid();
-  sta->search()->endpointsInvalid();
-
-  cut::LogicExtractorFactory logic_extractor(sta, logger);
-  for (sta::Vertex* negative_endpoint : candidate_vertices) {
-    logic_extractor.AppendEndpoint(negative_endpoint);
-  }
-
-  cut::LogicCut cut = logic_extractor.BuildLogicCut(abc_library);
-
   utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
       = cut.BuildMappedAbcNetwork(abc_library, network, logger);
 
@@ -384,5 +373,41 @@ void RunGia(sta::dbSta* sta,
 
   cut.InsertMappedAbcNetwork(
       current_network.get(), abc_library, network, name_generator, logger);
+}
+
+}  // namespace
+
+void RunGia(sta::dbSta* sta,
+            const std::vector<sta::Vertex*>& candidate_vertices,
+            cut::AbcLibrary& abc_library,
+            const std::vector<GiaOp>& gia_ops,
+            size_t resize_iters,
+            utl::UniqueName& name_generator,
+            utl::Logger* logger)
+{
+  sta::dbNetwork* network = sta->getDbNetwork();
+
+  // Disable incremental timing.
+  sta->graphDelayCalc()->delaysInvalid();
+  sta->search()->arrivalsInvalid();
+  sta->search()->endpointsInvalid();
+
+  cut::LogicExtractorFactory logic_extractor(sta, logger);
+  for (sta::Vertex* negative_endpoint : candidate_vertices) {
+    logic_extractor.AppendEndpoint(negative_endpoint);
+  }
+
+  // The cuts are all extracted before the first of them is replaced: the
+  // timing graph they are read from changes with the netlist.
+  std::vector<cut::LogicCut> cuts = logic_extractor.BuildLogicCuts(abc_library);
+  for (cut::LogicCut& cut : cuts) {
+    RunGiaOnCut(cut,
+                network,
+                abc_library,
+                gia_ops,
+                resize_iters,
+                name_generator,
+                logger);
+  }
 }
 }  // namespace rmp

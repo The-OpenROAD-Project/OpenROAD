@@ -28,6 +28,7 @@
 #include "misc/vec/vecPtr.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
+#include "odb/dbTypes.h"
 #include "odb/lefin.h"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -668,6 +669,174 @@ TEST_F(AbcTest, InsertingMappedLogicCutKeepsHierarchicalNetsConsistent)
     odb::dbITerm* load = *input_mod_net->getITerms().begin();
     EXPECT_EQ(load->getNet(), block->findNet(input));
   }
+
+  EXPECT_NO_THROW(network->checkAxioms());
+}
+
+// In a design linked with hierarchy a cone that runs through a module is one
+// cut for each module.  Each cut is replaced inside its module, on the nets
+// of that module.
+TEST_F(AbcTest, ExtractsOneCutForEachModuleWithHierarchy)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  LoadVerilog(
+      testPath("module_cuts_extract.v"), /*top=*/"top", /*hierarchy=*/true);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Vertex* flop_input_vertex = nullptr;
+  for (sta::Vertex* vertex : sta_->endpoints()) {
+    if (std::string(vertex->name(network)) == "output_flop/D") {
+      flop_input_vertex = vertex;
+    }
+  }
+  ASSERT_NE(flop_input_vertex, nullptr);
+
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  odb::dbModInst* child_inst = block->findModInst("u");
+  ASSERT_NE(child_inst, nullptr);
+  odb::dbModule* child = child_inst->getMaster();
+
+  LogicExtractorFactory logic_extractor(sta_.get(), &logger_);
+  logic_extractor.AppendEndpoint(flop_input_vertex);
+  std::vector<LogicCut> cuts = logic_extractor.BuildLogicCuts(abc_library);
+  ASSERT_EQ(cuts.size(), 2);
+
+  // The cut of the top module comes first: the search starts at the flop.
+  const LogicCut& top_cut = cuts[0];
+  const LogicCut& child_cut = cuts[1];
+  EXPECT_EQ(top_cut.cut_instances().size(), 1);
+  EXPECT_EQ(child_cut.cut_instances().size(), 2);
+
+  // The outputs of the cut of child are the nets of child on its output
+  // ports, read or not, and its inputs are the nets of child on its input
+  // ports.
+  std::unordered_set<sta::Net*> child_outputs(
+      child_cut.primary_outputs().begin(), child_cut.primary_outputs().end());
+  EXPECT_EQ(child_outputs.size(), 2);
+  EXPECT_TRUE(child_outputs.contains(network->dbToSta(child->getModNet("y"))));
+  EXPECT_TRUE(child_outputs.contains(network->dbToSta(child->getModNet("t"))));
+  std::unordered_set<sta::Net*> child_inputs(child_cut.primary_inputs().begin(),
+                                             child_cut.primary_inputs().end());
+  EXPECT_EQ(child_inputs.size(), 2);
+  EXPECT_TRUE(child_inputs.contains(network->dbToSta(child->getModNet("a"))));
+  EXPECT_TRUE(child_inputs.contains(network->dbToSta(child->getModNet("b"))));
+
+  utl::UniqueName unique_name;
+  for (LogicCut& cut : cuts) {
+    utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
+        = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+    cut.InsertMappedAbcNetwork(
+        mapped_abc_network.get(), abc_library, network, unique_name, &logger_);
+  }
+
+  // The cells of child were replaced by cells of child, which are named with
+  // the path of child.
+  EXPECT_EQ(block->findInst("u/child_and"), nullptr);
+  EXPECT_EQ(block->findInst("u/child_inv"), nullptr);
+  EXPECT_FALSE(child->getInsts().empty());
+  for (odb::dbInst* inst : child->getInsts()) {
+    EXPECT_TRUE(inst->getName().starts_with("u/")) << inst->getName();
+  }
+  EXPECT_EQ(block->findInst("top_or"), nullptr);
+
+  // The ports of child and the flop are still driven.
+  for (const char* port : {"y", "t"}) {
+    odb::dbModNet* child_output = child->getModNet(port);
+    ASSERT_NE(child_output, nullptr) << port;
+    int drivers = 0;
+    for (odb::dbITerm* iterm : child_output->getITerms()) {
+      if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+        drivers++;
+        EXPECT_EQ(iterm->getInst()->getModule(), child) << port;
+      }
+    }
+    EXPECT_EQ(drivers, 1) << port;
+  }
+  odb::dbITerm* flop_input = block->findITerm("output_flop/D");
+  ASSERT_NE(flop_input, nullptr);
+  ASSERT_NE(flop_input->getNet(), nullptr);
+  EXPECT_NE(flop_input->getNet()->getFirstOutput(), nullptr);
+
+  // A pin on a hierarchical net is on a flat net too, and no net is left
+  // without pins.
+  for (odb::dbInst* inst : block->getInsts()) {
+    for (odb::dbITerm* iterm : inst->getITerms()) {
+      if (iterm->getModNet() != nullptr) {
+        EXPECT_NE(iterm->getNet(), nullptr) << iterm->getName();
+      }
+    }
+  }
+  for (odb::dbNet* net : block->getNets()) {
+    EXPECT_FALSE(net->getITerms().empty() && net->getBTerms().empty())
+        << net->getName();
+  }
+
+  EXPECT_NO_THROW(network->checkAxioms());
+}
+
+// An output of a module that is wired back to one of its inputs is two nets
+// inside the module.  The gate on the input is in the cut with the gate on
+// the output, and the net of the input is an input of the cut.
+TEST_F(AbcTest, ASignalThatComesBackThroughAPortIsAnInputOfTheCut)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  LoadVerilog(
+      testPath("module_loop_extract.v"), /*top=*/"top", /*hierarchy=*/true);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Vertex* flop_input_vertex = nullptr;
+  for (sta::Vertex* vertex : sta_->endpoints()) {
+    if (std::string(vertex->name(network)) == "output_flop/D") {
+      flop_input_vertex = vertex;
+    }
+  }
+  ASSERT_NE(flop_input_vertex, nullptr);
+
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  odb::dbModule* child = block->findModInst("u")->getMaster();
+
+  LogicExtractorFactory logic_extractor(sta_.get(), &logger_);
+  logic_extractor.AppendEndpoint(flop_input_vertex);
+  std::vector<LogicCut> cuts = logic_extractor.BuildLogicCuts(abc_library);
+  ASSERT_EQ(cuts.size(), 1);
+  LogicCut& cut = cuts[0];
+  EXPECT_EQ(cut.cut_instances().size(), 2);
+
+  std::unordered_set<sta::Net*> inputs(cut.primary_inputs().begin(),
+                                       cut.primary_inputs().end());
+  EXPECT_EQ(inputs.size(), 3);
+  EXPECT_TRUE(inputs.contains(network->dbToSta(child->getModNet("a2"))));
+  std::unordered_set<sta::Net*> outputs(cut.primary_outputs().begin(),
+                                        cut.primary_outputs().end());
+  EXPECT_EQ(outputs.size(), 2);
+  EXPECT_TRUE(outputs.contains(network->dbToSta(child->getModNet("y1"))));
+  EXPECT_TRUE(outputs.contains(network->dbToSta(child->getModNet("y"))));
+
+  utl::UniqueName unique_name;
+  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
+      = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+  cut.InsertMappedAbcNetwork(
+      mapped_abc_network.get(), abc_library, network, unique_name, &logger_);
+
+  EXPECT_EQ(block->findInst("u/drives_y1"), nullptr);
+  EXPECT_EQ(block->findInst("u/reads_a2"), nullptr);
+  EXPECT_EQ(child->getInsts().size(), 2);
+  for (const char* port : {"y1", "y"}) {
+    int drivers = 0;
+    for (odb::dbITerm* iterm : child->getModNet(port)->getITerms()) {
+      if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+        drivers++;
+      }
+    }
+    EXPECT_EQ(drivers, 1) << port;
+  }
+  EXPECT_EQ(child->getModNet("a2")->getITerms().size(), 1);
 
   EXPECT_NO_THROW(network->checkAxioms());
 }
