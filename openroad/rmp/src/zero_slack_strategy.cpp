@@ -3,6 +3,7 @@
 
 #include "zero_slack_strategy.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "base/abc/abc.h"
@@ -63,22 +64,27 @@ void ZeroSlackStrategy::OptimizeDesign(sta::dbSta* sta,
     logic_extractor.AppendEndpoint(negative_endpoint);
   }
 
-  cut::LogicCut cut = logic_extractor.BuildLogicCut(abc_library);
+  // The cuts are all extracted before the first of them is replaced: the
+  // timing graph they are read from changes with the netlist.
+  std::vector<cut::LogicCut> cuts = logic_extractor.BuildLogicCuts(abc_library);
 
-  if (cut.IsEmpty()) {
+  if (std::ranges::all_of(
+          cuts, [](const cut::LogicCut& cut) { return cut.IsEmpty(); })) {
     logger->warn(
         utl::RMP, 1032, "Logic cut is empty after extraction, nothing to do.");
     return;
   }
 
-  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
-      = cut.BuildMappedAbcNetwork(abc_library, network, logger);
+  for (cut::LogicCut& cut : cuts) {
+    utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
+        = cut.BuildMappedAbcNetwork(abc_library, network, logger);
 
-  DelayOptimizationStrategy strategy;
-  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> remapped
-      = strategy.Optimize(mapped_abc_network.get(), abc_library, logger);
+    DelayOptimizationStrategy strategy;
+    utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> remapped
+        = strategy.Optimize(mapped_abc_network.get(), abc_library, logger);
 
-  cut.InsertMappedAbcNetwork(
-      remapped.get(), abc_library, network, name_generator, logger);
+    cut.InsertMappedAbcNetwork(
+        remapped.get(), abc_library, network, name_generator, logger);
+  }
 }
 }  // namespace rmp

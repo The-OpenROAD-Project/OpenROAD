@@ -1,0 +1,47 @@
+module and_chain (a, b, c, d, e, f, y);
+  input a;
+  input b;
+  input c;
+  input d;
+  input e;
+  input f;
+  output y;
+  wire n1;
+  wire n2;
+  wire n3;
+  wire n4;
+  AND2_X1 g1 (.A1(a), .A2(b), .ZN(n1));
+  AND2_X1 g2 (.A1(n1), .A2(c), .ZN(n2));
+  AND2_X1 g3 (.A1(n2), .A2(d), .ZN(n3));
+  AND2_X1 g4 (.A1(n3), .A2(e), .ZN(n4));
+  AND2_X1 g5 (.A1(n4), .A2(f), .ZN(y));
+endmodule
+
+module resynth_hier (clk, in, out);
+  input clk;
+  input [12:0] in;
+  output out;
+  wire [12:0] q;
+  wire y1;
+  wire y2;
+  wire t1;
+  wire d;
+  DFF_X1 r0 (.D(in[0]), .CK(clk), .Q(q[0]));
+  DFF_X1 r1 (.D(in[1]), .CK(clk), .Q(q[1]));
+  DFF_X1 r2 (.D(in[2]), .CK(clk), .Q(q[2]));
+  DFF_X1 r3 (.D(in[3]), .CK(clk), .Q(q[3]));
+  DFF_X1 r4 (.D(in[4]), .CK(clk), .Q(q[4]));
+  DFF_X1 r5 (.D(in[5]), .CK(clk), .Q(q[5]));
+  DFF_X1 r6 (.D(in[6]), .CK(clk), .Q(q[6]));
+  DFF_X1 r7 (.D(in[7]), .CK(clk), .Q(q[7]));
+  DFF_X1 r8 (.D(in[8]), .CK(clk), .Q(q[8]));
+  DFF_X1 r9 (.D(in[9]), .CK(clk), .Q(q[9]));
+  DFF_X1 r10 (.D(in[10]), .CK(clk), .Q(q[10]));
+  DFF_X1 r11 (.D(in[11]), .CK(clk), .Q(q[11]));
+  DFF_X1 r12 (.D(in[12]), .CK(clk), .Q(q[12]));
+  and_chain u1 (.a(q[0]), .b(q[1]), .c(q[2]), .d(q[3]), .e(q[4]), .f(q[5]), .y(y1));
+  and_chain u2 (.a(q[6]), .b(q[7]), .c(q[8]), .d(q[9]), .e(q[10]), .f(q[11]), .y(y2));
+  AND2_X1 t1_g (.A1(y1), .A2(y2), .ZN(t1));
+  AND2_X1 d_g (.A1(t1), .A2(q[12]), .ZN(d));
+  DFF_X1 r_out (.D(d), .CK(clk), .Q(out));
+endmodule

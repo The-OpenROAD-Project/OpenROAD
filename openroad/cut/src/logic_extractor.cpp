@@ -3,7 +3,9 @@
 
 #include "cut/logic_extractor.h"
 
+#include <cstddef>
 #include <memory>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -79,7 +81,8 @@ std::vector<sta::Vertex*> LogicExtractorFactory::GetCutVertices(
 }
 
 std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryInputs(
-    std::vector<sta::Vertex*>& cut_vertices)
+    std::vector<sta::Vertex*>& cut_vertices,
+    const std::unordered_set<sta::Vertex*>& endpoint_set)
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
   std::unordered_set<const sta::Pin*> pins;
@@ -87,16 +90,11 @@ std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryInputs(
     pins.insert(vertex->pin());
   }
 
-  std::unordered_set<sta::Vertex*> endpoint_vertex;
-  for (sta::Vertex* vertex : endpoints_) {
-    endpoint_vertex.insert(vertex);
-  }
-
   std::vector<sta::Pin*> primary_inputs;
   for (sta::Vertex* vertex : cut_vertices) {
     // If the pins in the cutset are primary outputs don't call it
     // a primary input
-    if (endpoint_vertex.contains(vertex)) {
+    if (endpoint_set.contains(vertex)) {
       continue;
     }
 
@@ -106,10 +104,14 @@ std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryInputs(
       continue;
     }
 
+    // With hierarchy a driver in the cut that is on another net of the
+    // module reaches the pin through a port of the module, outside the cut.
+    const sta::Net* net
+        = network->hasHierarchy() ? network->net(vertex->pin()) : nullptr;
     for (const sta::Pin* pin : *pin_set) {
       // If a driver pin of the pin under consideration is not in the cut
       // vertices, then it is a primary input.
-      if (pins.contains(pin)) {
+      if (pins.contains(pin) && (net == nullptr || network->net(pin) == net)) {
         is_primary_input = false;
         break;
       }
@@ -239,7 +241,8 @@ std::vector<sta::Vertex*> LogicExtractorFactory::AddMissingVertices(
 }
 
 std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryOutputs(
-    std::vector<sta::Vertex*>& cut_vertices)
+    std::vector<sta::Vertex*>& cut_vertices,
+    const std::vector<sta::Vertex*>& endpoints)
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
 
@@ -249,9 +252,9 @@ std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryOutputs(
   }
 
   std::vector<sta::Pin*> primary_outputs;
-  primary_outputs.reserve(endpoints_.size());
+  primary_outputs.reserve(endpoints.size());
   // Append any and all endpoints to the primary outputs.
-  for (sta::Vertex* vertex : endpoints_) {
+  for (sta::Vertex* vertex : endpoints) {
     primary_outputs.push_back(vertex->pin());
   }
 
@@ -265,11 +268,10 @@ std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryOutputs(
         network->connectedPinIterator(pin));
     while (pin_iterator->hasNext()) {
       const sta::Pin* connected_pin = pin_iterator->next();
-      // Pin is not in our cutset, and therefore is a primary output.
+      // Pin is not in our cutset, and therefore is a primary output.  A
+      // pin of a module counts too: the net leaves the module of the cut.
       if (!cut_set_vertices.contains(connected_pin)) {
-        sta::VertexId vertex_id = network->vertexId(connected_pin);
-        sta::Vertex* vertex = network->graph()->vertex(vertex_id);
-        primary_outputs.push_back(vertex->pin());
+        primary_outputs.push_back(const_cast<sta::Pin*>(connected_pin));
       }
     }
   }
@@ -322,9 +324,11 @@ std::vector<sta::Pin*> LogicExtractorFactory::FilterUndrivenOutputs(
       if (!connected_instance) {
         continue;
       }
-      // Output pin is driven by something in the cutset. Keep it.
+      // Output pin is driven by something in the cutset. Keep it.  With
+      // hierarchy keep its driver in place of it: the net of the driver is
+      // the one in the module of the cut.
       if (cut_instances.contains(connected_instance)) {
-        filtered_pin_set.insert(pin);
+        filtered_pin_set.insert(network->hasHierarchy() ? connected_pin : pin);
       }
     }
   }
@@ -392,18 +396,27 @@ std::vector<sta::Net*> LogicExtractorFactory::ConvertIoPinsToNets(
   return result;
 }
 
-LogicCut LogicExtractorFactory::BuildLogicCut(AbcLibrary& abc_network)
+std::vector<sta::Vertex*> LogicExtractorFactory::CollectCutVertices(
+    AbcLibrary& abc_library)
 {
   open_sta_->ensureGraph();
   open_sta_->ensureLevelized();
 
-  std::vector<sta::Vertex*> cut_vertices = GetCutVertices(abc_network);
+  std::vector<sta::Vertex*> cut_vertices = GetCutVertices(abc_library);
   // Dealing with constant cells 1/0 and disabled timing paths.
-  cut_vertices = AddMissingVertices(cut_vertices, abc_network);
-  cut_vertices = FilterVerticesOnEndpointCells(cut_vertices);
+  cut_vertices = AddMissingVertices(cut_vertices, abc_library);
+  return FilterVerticesOnEndpointCells(cut_vertices);
+}
 
-  std::vector<sta::Pin*> primary_inputs = GetPrimaryInputs(cut_vertices);
-  std::vector<sta::Pin*> primary_outputs = GetPrimaryOutputs(cut_vertices);
+LogicCut LogicExtractorFactory::BuildCutOfVertices(
+    std::vector<sta::Vertex*>& cut_vertices,
+    const std::vector<sta::Vertex*>& endpoints,
+    const std::unordered_set<sta::Vertex*>& endpoint_set)
+{
+  std::vector<sta::Pin*> primary_inputs
+      = GetPrimaryInputs(cut_vertices, endpoint_set);
+  std::vector<sta::Pin*> primary_outputs
+      = GetPrimaryOutputs(cut_vertices, endpoints);
   sta::InstanceSet cut_instances = GetCutInstances(cut_vertices);
 
   // Remove primary outputs who are undriven. This can happen when a flop feeds
@@ -420,6 +433,75 @@ LogicCut LogicExtractorFactory::BuildLogicCut(AbcLibrary& abc_network)
   return LogicCut(std::move(primary_input_nets),
                   std::move(primary_output_nets),
                   std::move(cut_instances));
+}
+
+LogicCut LogicExtractorFactory::BuildLogicCut(AbcLibrary& abc_network)
+{
+  std::vector<sta::Vertex*> cut_vertices = CollectCutVertices(abc_network);
+  const std::unordered_set<sta::Vertex*> endpoint_set(endpoints_.begin(),
+                                                      endpoints_.end());
+  return BuildCutOfVertices(cut_vertices, endpoints_, endpoint_set);
+}
+
+std::vector<LogicCut> LogicExtractorFactory::BuildLogicCuts(
+    AbcLibrary& abc_library)
+{
+  std::vector<sta::Vertex*> cut_vertices = CollectCutVertices(abc_library);
+  const std::unordered_set<sta::Vertex*> endpoint_set(endpoints_.begin(),
+                                                      endpoints_.end());
+
+  sta::dbNetwork* network = open_sta_->getDbNetwork();
+  std::vector<LogicCut> cuts;
+  if (!network->hasHierarchy() || cut_vertices.empty()) {
+    cuts.push_back(BuildCutOfVertices(cut_vertices, endpoints_, endpoint_set));
+    return cuts;
+  }
+
+  // The vertices of each module, with the modules in the order that the
+  // search reached them.
+  std::vector<std::vector<sta::Vertex*>> module_vertices;
+  std::unordered_map<const sta::Instance*, size_t> module_index;
+  for (sta::Vertex* vertex : cut_vertices) {
+    const sta::Instance* parent
+        = network->parent(network->instance(vertex->pin()));
+    const auto [it, inserted]
+        = module_index.try_emplace(parent, module_vertices.size());
+    if (inserted) {
+      module_vertices.emplace_back();
+    }
+    module_vertices[it->second].push_back(vertex);
+  }
+
+  // The endpoints that each module may drive: a cut looks at the net of
+  // each of its endpoints.
+  std::vector<std::vector<sta::Vertex*>> module_endpoints(
+      module_vertices.size());
+  for (sta::Vertex* endpoint : endpoints_) {
+    // An endpoint with no net has no drivers.
+    const sta::PinSet* drivers = network->drivers(endpoint->pin());
+    if (drivers == nullptr) {
+      continue;
+    }
+    std::unordered_set<size_t> driving_modules;
+    for (const sta::Pin* driver : *drivers) {
+      const sta::Instance* instance = network->instance(driver);
+      if (instance == nullptr) {
+        continue;
+      }
+      const auto module = module_index.find(network->parent(instance));
+      if (module != module_index.end()
+          && driving_modules.insert(module->second).second) {
+        module_endpoints[module->second].push_back(endpoint);
+      }
+    }
+  }
+
+  cuts.reserve(module_vertices.size());
+  for (size_t i = 0; i < module_vertices.size(); i++) {
+    cuts.push_back(BuildCutOfVertices(
+        module_vertices[i], module_endpoints[i], endpoint_set));
+  }
+  return cuts;
 }
 
 }  // namespace cut

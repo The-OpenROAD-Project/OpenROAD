@@ -21,6 +21,8 @@
 #include "map/mio/mio.h"
 #include "map/scl/sclLib.h"
 #include "misc/vec/vecPtr.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PortDirection.hh"
@@ -497,8 +499,13 @@ void StaNetlistInserter::CreateInstances()
           std_cell_name);
     }
 
-    sta::Instance* new_instance = network_->makeInstance(
-        liberty_cell, unique_name_.GetUniqueName("cut_"), parent_instance_);
+    // An instance in a module is named with the path of the module.
+    const std::string instance_name = network_->block()->makeNewInstName(
+        network_->getModInst(parent_instance_),
+        unique_name_.GetUniqueName("cut_").c_str(),
+        odb::dbNameUniquifyType::IF_NEEDED);
+    sta::Instance* new_instance
+        = network_->makeInstance(liberty_cell, instance_name, parent_instance_);
     if (new_instance == nullptr) {
       logger_->error(
           utl::CUT, 55, "Could not create instance of cell {}.", std_cell_name);
@@ -799,13 +806,13 @@ void LogicCut::InsertMappedAbcNetwork(abc::Abc_Ntk_t* abc_network,
   inserter.CreateInstances();
   inserter.CreateNets();
 
-  // Get rid of the old cut in preparation to connect the new ones.
+  // Connects the new instances to each other and to their primary inputs
+  // and outputs.  This comes before the old cut is deleted: the hierarchical
+  // nets of a net lose it when its last pin leaves.
+  inserter.ConnectInstances();
+
   DeleteExistingLogicCut(
       network, primary_inputs_, primary_outputs_, cut_instances_);
-
-  // Connects the new instances to each other and to their primary inputs
-  // and outputs.
-  inserter.ConnectInstances();
 
   // Final clean up to make this cut valid again. Replace the old cut instances
   // with the new ones. This should result in an equally valid LogicCut since

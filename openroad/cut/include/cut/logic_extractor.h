@@ -50,14 +50,30 @@ class LogicExtractorFactory
   {
   }
   LogicExtractorFactory& AppendEndpoint(sta::Vertex* vertex);
+  // The logic in the fanin of the endpoints as one cut.
   LogicCut BuildLogicCut(AbcLibrary& abc_network);
+  // The same logic as the cuts that can be replaced.  In a design with
+  // hierarchy that is one cut for each module that holds some of the logic:
+  // a cut is replaced inside one module.  Otherwise, and when there is no
+  // logic, it is one cut.
+  std::vector<LogicCut> BuildLogicCuts(AbcLibrary& abc_library);
 
  private:
+  // The vertices of the logic in the fanin of the endpoints.
+  std::vector<sta::Vertex*> CollectCutVertices(AbcLibrary& abc_library);
+  // The cut of the vertices.  The endpoints are those that the cut may
+  // drive, and endpoint_set holds every endpoint.
+  LogicCut BuildCutOfVertices(
+      std::vector<sta::Vertex*>& cut_vertices,
+      const std::vector<sta::Vertex*>& endpoints,
+      const std::unordered_set<sta::Vertex*>& endpoint_set);
   // Process vertices from BFS STA output to find the primary inputs.
   std::vector<sta::Pin*> GetPrimaryInputs(
-      std::vector<sta::Vertex*>& cut_vertices);
+      std::vector<sta::Vertex*>& cut_vertices,
+      const std::unordered_set<sta::Vertex*>& endpoint_set);
   std::vector<sta::Pin*> GetPrimaryOutputs(
-      std::vector<sta::Vertex*>& cut_vertices);
+      std::vector<sta::Vertex*>& cut_vertices,
+      const std::vector<sta::Vertex*>& endpoints);
   std::vector<sta::Vertex*> GetCutVertices(AbcLibrary& abc_network);
   sta::InstanceSet GetCutInstances(std::vector<sta::Vertex*>& cut_vertices);
   std::vector<sta::Pin*> FilterUndrivenOutputs(
