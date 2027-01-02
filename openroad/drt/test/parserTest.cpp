@@ -704,6 +704,29 @@ TEST_F(MaskedAreaFallbackTest, ExceptRectangleDoesNotSuppressMaskedFallback)
   EXPECT_EQ(fr_m1->getMinArea(), 5712);
 }
 
+// End-of-line rules for concave corners and notches are skipped with a warning.
+// As plain end-of-line rules they would flag line ends that they don't cover.
+TEST_F(MaskedAreaFallbackTest, SkipsEolRulesForConcaveCornersAndNotches)
+{
+  const auto add_rule = [this](const int spacing) {
+    auto* rule = odb::dbTechLayerSpacingEolRule::create(m1_);
+    rule->setEolSpace(spacing);
+    rule->setEolWidth(70);
+    return rule;
+  };
+  add_rule(90)->setToConcaveCornerValid(true);
+  add_rule(100)->setToNotchLengthValid(true);
+  add_rule(110)->setWithinValid(true);
+
+  const int warnings = logger->getWarningCount();
+  const frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  EXPECT_EQ(logger->getWarningCount() - warnings, 2);
+  const auto& constraints = fr_m1->getLef58SpacingEndOfLineConstraints();
+  ASSERT_EQ(constraints.size(), 1);
+  EXPECT_EQ(constraints[0]->getEolSpace(), 110);
+}
+
 TEST_F(MaskedAreaFallbackTest, CutSpacingTableDefaultPrlInitializedOnParse)
 {
   odb::dbTechLayer* v0 = db_tech->findLayer("v0");
