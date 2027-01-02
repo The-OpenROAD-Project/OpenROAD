@@ -1683,6 +1683,17 @@ class frLef58CutSpacingConstraint : public frConstraint
   bool hasExceptSameVia() const { return (numCut_ != -1); }
   bool hasArea() const { return (cutArea_ != -1); }
   frCoord getCutArea() const { return cutArea_; }
+  // Both rules relate cuts of the same class and layers in the same way.
+  bool isSameKind(const frLef58CutSpacingConstraint* other) const
+  {
+    return cutClassIdx_ == other->cutClassIdx_
+           && secondLayerNum_ == other->secondLayerNum_
+           && adjacentCuts_ == other->adjacentCuts_
+           && isNoPrl() == other->isNoPrl()
+           && isParallelOverlap() == other->isParallelOverlap()
+           && isConcaveCorner() == other->isConcaveCorner()
+           && hasNonEolConvexCorner() == other->hasNonEolConvexCorner();
+  }
   // setters
   void setCutSpacing(frCoord in) { cutSpacing_ = in; }
   void setSameMask(bool in) { sameMask_ = in; }

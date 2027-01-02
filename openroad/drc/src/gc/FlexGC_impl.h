@@ -509,7 +509,7 @@ class FlexGCWorker::Impl
   void checkLef58CutSpacing_main(gcRect* rect);
   void checkLef58CutSpacing_main(gcRect* rect,
                                  frLef58CutSpacingConstraint* con,
-                                 bool skipDiffNet = false);
+                                 bool skipSameNet = false);
   void checkLef58CutSpacing_spc_parallelOverlap(
       gcRect* rect1,
       gcRect* rect2,
