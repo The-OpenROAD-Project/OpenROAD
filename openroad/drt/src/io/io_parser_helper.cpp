@@ -62,6 +62,43 @@ int io::Parser::getTopPinLayer()
   return topPinLayer;
 }
 
+namespace {
+
+frCoord crossTrackSpan(const frLayer* layer, const odb::Rect& box)
+{
+  const odb::dbTechLayerDir dir = layer->getDir();
+  if (dir == odb::dbTechLayerDir::HORIZONTAL) {
+    return box.dy();
+  }
+  if (dir == odb::dbTechLayerDir::VERTICAL) {
+    return box.dx();
+  }
+  return box.minDXDY();
+}
+
+bool isCentered(const odb::Rect& box)
+{
+  return box.xMin() == -box.xMax() && box.yMin() == -box.yMax();
+}
+
+// A single-cut via enclosure on a routing layer is misaligned when its
+// cross-track span exceeds both its along-track span and the layer's default
+// routing width.
+bool isEnclosureMisaligned(const frLayer* layer, const odb::Rect& box)
+{
+  const odb::dbTechLayerDir dir = layer->getDir();
+  if (dir != odb::dbTechLayerDir::HORIZONTAL
+      && dir != odb::dbTechLayerDir::VERTICAL) {
+    return false;
+  }
+  const frCoord cross = crossTrackSpan(layer, box);
+  const frCoord along
+      = dir == odb::dbTechLayerDir::HORIZONTAL ? box.dx() : box.dy();
+  return cross > along && std::cmp_greater(cross, layer->getWidth());
+}
+
+}  // namespace
+
 void io::Parser::initDefaultVias()
 {
   for (auto& uViaDef : getTech()->getVias()) {
@@ -103,7 +140,55 @@ void io::Parser::initDefaultVias()
       }
       auto iter_1cut = cuts2ViaDefs.find(1);
       if (iter_1cut != cuts2ViaDefs.end() && !iter_1cut->second.empty()) {
-        auto defaultSingleCutVia = iter_1cut->second.begin()->second;
+        const frViaDef* defaultSingleCutVia = iter_1cut->second.begin()->second;
+        const frLayer* layer1
+            = getTech()->getLayer(defaultSingleCutVia->getLayer1Num());
+        const frLayer* layer2
+            = getTech()->getLayer(defaultSingleCutVia->getLayer2Num());
+        const frVia defVia(defaultSingleCutVia);
+        const odb::Rect defBox1 = defVia.getLayer1BBox();
+        const odb::Rect defBox2 = defVia.getLayer2BBox();
+        const bool mis1 = isEnclosureMisaligned(layer1, defBox1);
+        const bool mis2 = isEnclosureMisaligned(layer2, defBox2);
+        if (layerNum <= router_cfg_->TOP_ROUTING_LAYER && (mis1 || mis2)) {
+          const frCoord defCross1 = crossTrackSpan(layer1, defBox1);
+          const frCoord defCross2 = crossTrackSpan(layer2, defBox2);
+          const odb::Rect defCut = defVia.getCutBBox();
+          const int defCutClass = defaultSingleCutVia->getCutClassIdx();
+          const auto rank = [mis1](const frCoord c1, const frCoord c2) {
+            return mis1 ? std::pair<frCoord, frCoord>(c1, c2)
+                        : std::pair<frCoord, frCoord>(c2, c1);
+          };
+          std::pair<frCoord, frCoord> bestCross = rank(defCross1, defCross2);
+          for (const auto& [priority, cand] : iter_1cut->second) {
+            const frVia candVia(cand);
+            const odb::Rect candCut = candVia.getCutBBox();
+            const odb::Rect box1 = candVia.getLayer1BBox();
+            const odb::Rect box2 = candVia.getLayer2BBox();
+            if (!isCentered(candCut) || !isCentered(box1)
+                || !isCentered(box2)) {
+              continue;
+            }
+            const bool sameCut = cand->getCutClassIdx() == defCutClass
+                                 && candCut.dx() == defCut.dx()
+                                 && candCut.dy() == defCut.dy();
+            if (!sameCut || isEnclosureMisaligned(layer1, box1)
+                || isEnclosureMisaligned(layer2, box2)) {
+              continue;
+            }
+            const frCoord cross1 = crossTrackSpan(layer1, box1);
+            const frCoord cross2 = crossTrackSpan(layer2, box2);
+            if (cross1 > defCross1 - (mis1 ? 1 : 0)
+                || cross2 > defCross2 - (mis2 ? 1 : 0)) {
+              continue;
+            }
+            const std::pair<frCoord, frCoord> candCross = rank(cross1, cross2);
+            if (candCross < bestCross) {
+              defaultSingleCutVia = cand;
+              bestCross = candCross;
+            }
+          }
+        }
         getTech()->getLayer(layerNum)->setDefaultViaDef(defaultSingleCutVia);
       } else if (layerNum > router_cfg_->TOP_ROUTING_LAYER) {
         // We may need vias here to stack up to bumps.  However there

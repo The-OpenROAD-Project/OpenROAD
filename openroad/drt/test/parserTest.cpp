@@ -66,6 +66,31 @@ class DefaultViaTest : public Fixture
     return design->getTech()->addVia(std::move(via));
   }
 
+  frViaDef* makeVia(const std::string& name,
+                    const odb::Rect& lowerBox,
+                    const odb::Rect& cutBox,
+                    const odb::Rect& upperBox,
+                    const bool isDefault,
+                    const int cutClassIdx = -1)
+  {
+    auto via = std::make_unique<frViaDef>(name);
+    via->setDefault(isDefault);
+    via->setCutClassIdx(cutClassIdx);
+    auto lower = std::make_unique<frRect>();
+    lower->setLayerNum(2);
+    lower->setBBox(lowerBox);
+    via->addLayer1Fig(std::move(lower));
+    auto upper = std::make_unique<frRect>();
+    upper->setLayerNum(4);
+    upper->setBBox(upperBox);
+    via->addLayer2Fig(std::move(upper));
+    auto cut = std::make_unique<frRect>();
+    cut->setLayerNum(3);
+    cut->setBBox(cutBox);
+    via->addCutFig(std::move(cut));
+    return design->getTech()->addVia(std::move(via));
+  }
+
   void initDefaultVias()
   {
     io::Parser parser(
@@ -134,6 +159,288 @@ TEST_F(DefaultViaTest, MissingViasBelowRoutingFloor)
 {
   initDefaultVias();
   EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), nullptr);
+}
+
+TEST_F(DefaultViaTest, PreferAlignedTechViaOverMisalignedDefault)
+{
+  // m1 is HORIZONTAL; set default width to 38.
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  // Misaligned DEFAULT via: cross-track dy=114 > along-track dx=76 and > 38.
+  makeVia("misaligned_default",
+          odb::Rect(-38, -57, 38, 57),
+          odb::Rect(-31, -31, 31, 31),
+          odb::Rect(-31, -58, 31, 58),
+          true,
+          0);
+  // Wider aligned DEFAULT candidate (dy=114) must not win over narrower dy=76.
+  makeVia("wide_aligned_default",
+          odb::Rect(-80, -57, 80, 57),
+          odb::Rect(-31, -31, 31, 31),
+          odb::Rect(-31, -58, 31, 58),
+          true,
+          0);
+  // Narrower aligned non-default tech via (dy=76 < 114, dx=162 >= dy).
+  const frViaDef* aligned = makeVia("narrow_aligned",
+                                    odb::Rect(-81, -38, 81, 38),
+                                    odb::Rect(-31, -31, 31, 31),
+                                    odb::Rect(-31, -58, 31, 58),
+                                    false,
+                                    0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), aligned);
+}
+
+TEST_F(DefaultViaTest, PreferAlignedTechViaBeforeSynthesizingRotatedVia)
+{
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->ENABLE_VIA_GEN = true;
+
+  makeVia("misaligned_default",
+          odb::Rect(-38, -57, 38, 57),
+          odb::Rect(-31, -31, 31, 31),
+          odb::Rect(-31, -58, 31, 58),
+          true,
+          0);
+  const frViaDef* aligned = makeVia("narrow_aligned",
+                                    odb::Rect(-81, -38, 81, 38),
+                                    odb::Rect(-31, -31, 31, 31),
+                                    odb::Rect(-31, -58, 31, 58),
+                                    false,
+                                    0);
+
+  initDefaultVias();
+  const frViaDef* chosen = design->getTech()->getLayer(3)->getDefaultViaDef();
+  EXPECT_EQ(chosen, aligned);
+  EXPECT_FALSE(chosen->isAddedByRouter());
+}
+
+TEST_F(DefaultViaTest, RetainDefaultViaWhenCrossTrackAtDefaultWidth)
+{
+  // Cross-track dy=28 equals default width=28 even though dy > dx=26.
+  design->getTech()->getLayer(2)->setWidth(28);
+  design->getTech()->getLayer(4)->setWidth(12);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  const frViaDef* def = makeVia("min_width_default",
+                                odb::Rect(-13, -14, 13, 14),
+                                odb::Rect(-6, -6, 6, 6),
+                                odb::Rect(-6, -27, 6, 27),
+                                true,
+                                0);
+  makeVia("narrower_non_default",
+          odb::Rect(-14, -12, 14, 12),
+          odb::Rect(-6, -6, 6, 6),
+          odb::Rect(-6, -27, 6, 27),
+          false,
+          0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
+}
+
+TEST_F(DefaultViaTest, RetainAlreadyAlignedDefaultOverNarrowerNonDefault)
+{
+  design->getTech()->getLayer(2)->setWidth(12);
+  design->getTech()->getLayer(4)->setWidth(24);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  const frViaDef* def = makeVia("aligned_default",
+                                odb::Rect(-24, -7, 24, 7),
+                                odb::Rect(-6, -6, 6, 6),
+                                odb::Rect(-12, -13, 12, 13),
+                                true,
+                                0);
+  makeVia("narrower_non_default",
+          odb::Rect(-24, -6, 24, 6),
+          odb::Rect(-6, -6, 6, 6),
+          odb::Rect(-12, -13, 12, 13),
+          false,
+          0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
+}
+
+TEST_F(DefaultViaTest, RejectDifferentCutClassOrWiderAlignedCandidate)
+{
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  const frViaDef* def = makeVia("misaligned_default",
+                                odb::Rect(-38, -57, 38, 57),
+                                odb::Rect(-31, -31, 31, 31),
+                                odb::Rect(-31, -58, 31, 58),
+                                true,
+                                0);
+  // Different cut class must not replace the default via.
+  makeVia("diff_cut_class",
+          odb::Rect(-81, -38, 81, 38),
+          odb::Rect(-20, -20, 20, 20),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          1);
+  // Same cross-track span on m1 (114 == 114) is not strictly narrower.
+  makeVia("same_cross_track",
+          odb::Rect(-80, -57, 80, 57),
+          odb::Rect(-31, -31, 31, 31),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
+}
+
+TEST_F(DefaultViaTest, PreferAlignedTechViaRespectsRoutingCeiling)
+{
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 2;
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  const frViaDef* def = makeVia("misaligned_default",
+                                odb::Rect(-38, -57, 38, 57),
+                                odb::Rect(-31, -31, 31, 31),
+                                odb::Rect(-31, -58, 31, 58),
+                                true,
+                                0);
+  makeVia("narrow_aligned",
+          odb::Rect(-81, -38, 81, 38),
+          odb::Rect(-31, -31, 31, 31),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          0);
+
+  io::Parser parser(
+      db_tech->getDb(), design.get(), logger.get(), router_cfg.get());
+  parser.initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
+}
+
+TEST_F(DefaultViaTest, RanksMisalignedUpperLayerBeforeAlignedLowerLayer)
+{
+  // m1 is HORIZONTAL (aligned), m2 is VERTICAL (misaligned default dx=114).
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  makeVia("misaligned_upper_default",
+          odb::Rect(-60, -25, 60, 25),
+          odb::Rect(-31, -31, 31, 31),
+          odb::Rect(-57, -38, 57, 38),
+          true,
+          0);
+  // Trims aligned m1 (dy=48 < 50) but barely trims misaligned m2 (dx=112).
+  makeVia("trims_aligned_lower",
+          odb::Rect(-60, -24, 60, 24),
+          odb::Rect(-31, -31, 31, 31),
+          odb::Rect(-56, -60, 56, 60),
+          false,
+          0);
+  // Keeps m1 at dy=50 and trims misaligned m2 down to width=62.
+  const frViaDef* best = makeVia("trims_misaligned_upper",
+                                 odb::Rect(-60, -25, 60, 25),
+                                 odb::Rect(-31, -31, 31, 31),
+                                 odb::Rect(-31, -60, 31, 60),
+                                 false,
+                                 0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), best);
+}
+
+TEST_F(DefaultViaTest, RejectOffCenterOrRotatedUnclassedCandidate)
+{
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  const frViaDef* def = makeVia("misaligned_default",
+                                odb::Rect(-38, -57, 38, 57),
+                                odb::Rect(-20, -30, 20, 30),
+                                odb::Rect(-31, -58, 31, 58),
+                                true,
+                                -1);
+  // Off-center cut must be skipped.
+  makeVia("off_center_aligned",
+          odb::Rect(-71, -38, 91, 38),
+          odb::Rect(-10, -30, 30, 30),
+          odb::Rect(-21, -58, 41, 58),
+          false,
+          -1);
+  // Rotated rectangular cut (dx=60, dy=40 vs 40x60) must be skipped.
+  makeVia("rotated_cut_aligned",
+          odb::Rect(-81, -38, 81, 38),
+          odb::Rect(-30, -20, 30, 20),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          -1);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
+}
+
+TEST_F(DefaultViaTest, RejectAsymmetricEnclosureOrRotatedClassedCut)
+{
+  design->getTech()->getLayer(2)->setWidth(38);
+  design->getTech()->getLayer(4)->setWidth(62);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  const frViaDef* def = makeVia("misaligned_default",
+                                odb::Rect(-38, -57, 38, 57),
+                                odb::Rect(-20, -30, 20, 30),
+                                odb::Rect(-31, -58, 31, 58),
+                                true,
+                                0);
+  // Cut is centered at (0, 0), but m1 enclosure is asymmetric/off-center.
+  makeVia("asymmetric_enclosure_aligned",
+          odb::Rect(-60, -28, 100, 48),
+          odb::Rect(-20, -30, 20, 30),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          0);
+  // Same cutClassIdx (0), but rectangular cut rotated 90 degrees.
+  makeVia("rotated_classed_cut_aligned",
+          odb::Rect(-81, -38, 81, 38),
+          odb::Rect(-30, -20, 30, 20),
+          odb::Rect(-31, -58, 31, 58),
+          false,
+          0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), def);
+}
+
+TEST_F(DefaultViaTest, OffOriginDefaultViaUsesExactBBox)
+{
+  // Horizontal m1 width=20. Default m1 rect (10,-17,40,18) has dx=30, dy=35
+  // (misaligned), whereas frViaDef::getLayer1ShapeBox() merges (0,0) -> dx=40.
+  design->getTech()->getLayer(2)->setWidth(20);
+  design->getTech()->getLayer(4)->setWidth(20);
+  router_cfg->ENABLE_VIA_GEN = false;
+
+  makeVia("off_origin_misaligned_default",
+          odb::Rect(10, -17, 40, 18),
+          odb::Rect(15, -10, 35, 10),
+          odb::Rect(15, -20, 35, 20),
+          true,
+          0);
+  const frViaDef* aligned = makeVia("centered_aligned",
+                                    odb::Rect(-20, -10, 20, 10),
+                                    odb::Rect(-10, -10, 10, 10),
+                                    odb::Rect(-10, -20, 10, 20),
+                                    false,
+                                    0);
+
+  initDefaultVias();
+  EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), aligned);
 }
 
 class NdrSafeDistTest : public Fixture
