@@ -13,7 +13,9 @@
 #include "cts/TritonCTS.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbShape.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "sta/NetworkClass.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
@@ -200,6 +202,63 @@ class ClockGateSinkVariantTest : public ClockGateSinkTest
       return e.what();
     }
     return "";
+  }
+
+  static odb::Point pinAvgXY(odb::dbITerm* iterm)
+  {
+    int x = 0;
+    int y = 0;
+    unsigned count = 0;
+    odb::dbITermShapeItr itr;
+    odb::dbShape shape;
+    for (itr.begin(iterm); itr.next(shape);) {
+      if (!shape.isVia()) {
+        x += shape.xMin() + (shape.xMax() - shape.xMin()) / 2;
+        y += shape.yMin() + (shape.yMax() - shape.yMin()) / 2;
+        ++count;
+      }
+    }
+    return count > 0 ? odb::Point(x / static_cast<int>(count),
+                                  y / static_cast<int>(count))
+                     : odb::Point(0, 0);
+  }
+
+  // Shifts moved so its CK pin shares the exact DBU coordinate of target's CK.
+  void alignClockPin(odb::dbInst* moved, odb::dbInst* target)
+  {
+    const odb::Point target_pt = pinAvgXY(target->findITerm("CK"));
+    const odb::Point moved_pt = pinAvgXY(moved->findITerm("CK"));
+    int x = 0;
+    int y = 0;
+    moved->getLocation(x, y);
+    moved->setLocation(x + target_pt.x() - moved_pt.x(),
+                       y + target_pt.y() - moved_pt.y());
+    moved->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  }
+
+  bool reachesClockPort(odb::dbInst* inst_obj, const char* pin_name = "CK")
+  {
+    odb::dbNet* net = inst_obj->findITerm(pin_name)->getNet();
+    for (int depth = 0; depth < 32 && net != nullptr; ++depth) {
+      for (odb::dbBTerm* bterm : net->getBTerms()) {
+        if (bterm->getName() == "clk") {
+          return true;
+        }
+      }
+      odb::dbITerm* driver = net->getFirstOutput();
+      if (driver == nullptr) {
+        return false;
+      }
+      odb::dbITerm* next_in = nullptr;
+      for (odb::dbITerm* iterm : driver->getInst()->getITerms()) {
+        if (iterm->isInputSignal() && iterm->getNet() != nullptr) {
+          next_in = iterm;
+          break;
+        }
+      }
+      net = next_in ? next_in->getNet() : nullptr;
+    }
+    return false;
   }
 };
 
@@ -424,6 +483,107 @@ TEST_F(ClockGateSinkVariantTest, GateDrivingAClockRootKeepsItsTree)
   const std::vector<odb::dbInst*> copies = copiesOf("icg_many");
   ASSERT_EQ(copies.size(), 1);
   EXPECT_FALSE(isSinkOfFlopTree(copies[0]));
+}
+
+// A clustered flop sharing its clock-pin coordinate with an unclustered clock
+// gate sink must stay on its leaf buffer while the gate is driven by the H-tree
+// (not dropped with CTS-0138 or doubled onto both subnets).
+TEST_F(ClockGateSinkVariantTest, CoincidentFlopAndGateSinkBothConnected)
+{
+  build(200, [this](TritonCTS&) {
+    // xff199 precedes icg_one in clk->getITerms() (LIFO), exercising
+    // [flop, gate] order in mapLocationToSink_.
+    alignClockPin(inst("xff199"), inst("icg_one"));
+    // icg_extra is created after ff0, exercising [gate, flop] order.
+    odb::dbMaster* icg_master = db_->findMaster("CLKGATE_X1");
+    odb::dbMaster* dff_master = db_->findMaster("DFF_X1");
+    odb::dbNet* gck_extra = odb::dbNet::create(block_, "gck_extra");
+    odb::dbInst* icg_extra
+        = odb::dbInst::create(block_, icg_master, "icg_extra");
+    icg_extra->findITerm("CK")->connect(block_->findNet("clk"));
+    icg_extra->findITerm("E")->connect(block_->findNet("en"));
+    icg_extra->findITerm("GCK")->connect(gck_extra);
+    place("icg_extra", 220, 120);
+    odb::dbInst* extra_ff
+        = odb::dbInst::create(block_, dff_master, "extra_ff0");
+    extra_ff->findITerm("CK")->connect(gck_extra);
+    extra_ff->findITerm("D")->connect(block_->findNet("d"));
+    place("extra_ff0", 222, 122);
+    alignClockPin(inst("ff0"), icg_extra);
+  });
+
+  EXPECT_EQ(inst("icg_one")->getMaster()->getName(), "CLKGATE_X1");
+  EXPECT_EQ(inst("icg_extra")->getMaster()->getName(), "CLKGATE_X1");
+  EXPECT_TRUE(clockDriver("ff0", "CK").starts_with("clkbuf_leaf_"));
+  EXPECT_TRUE(clockDriver("xff199", "CK").starts_with("clkbuf_leaf_"));
+  EXPECT_FALSE(clockDriver("icg_one", "CK").starts_with("clkbuf_leaf_"));
+  EXPECT_FALSE(clockDriver("icg_extra", "CK").starts_with("clkbuf_leaf_"));
+  EXPECT_TRUE(reachesClockPort(inst("ff0")));
+  EXPECT_TRUE(reachesClockPort(inst("xff199")));
+  EXPECT_TRUE(reachesClockPort(inst("icg_one")));
+  EXPECT_TRUE(reachesClockPort(inst("icg_extra")));
+}
+
+// Two clock-gate sinks (and a clustered flop) sharing a clock-pin coordinate
+// must all stay connected when second-level sink clustering runs.
+TEST_F(ClockGateSinkVariantTest, CoincidentGateSinksSecondLevelClustering)
+{
+  build(900, [this](TritonCTS& cts) {
+    cts.getParms()->setSinkClusteringSize(2);
+    cts.getParms()->setSinkClusteringLevels(1);
+    odb::dbMaster* icg_master = db_->findMaster("CLKGATE_X1");
+    odb::dbMaster* dff_master = db_->findMaster("DFF_X1");
+    odb::dbNet* gck_twin = odb::dbNet::create(block_, "gck_twin");
+    odb::dbInst* icg_twin
+        = odb::dbInst::create(block_, icg_master, "icg_one_twin");
+    icg_twin->findITerm("CK")->connect(block_->findNet("clk"));
+    icg_twin->findITerm("E")->connect(block_->findNet("en"));
+    icg_twin->findITerm("GCK")->connect(gck_twin);
+    place("icg_one_twin", 340, 100);
+    odb::dbInst* twin_ff = odb::dbInst::create(block_, dff_master, "twin_ff0");
+    twin_ff->findITerm("CK")->connect(gck_twin);
+    twin_ff->findITerm("D")->connect(block_->findNet("d"));
+    place("twin_ff0", 342, 102);
+    alignClockPin(icg_twin, inst("icg_one"));
+    alignClockPin(inst("ff0"), inst("icg_one"));
+  });
+
+  EXPECT_TRUE(reachesClockPort(inst("ff0")));
+  EXPECT_TRUE(reachesClockPort(inst("icg_one")));
+  EXPECT_TRUE(reachesClockPort(inst("icg_one_twin")));
+}
+
+// When sink clustering runs and the resulting sink region is too small for an
+// H-tree level, the single-buffer clock net must drive the leaf buffers and
+// unclustered gate sinks rather than re-attaching clustered flops directly.
+TEST_F(ClockGateSinkVariantTest, SingleBufferClockNetAfterSinkClustering)
+{
+  build(200, [this](TritonCTS& cts) {
+    cts.getParms()->setSinkClusteringSize(10);
+    cts.getParms()->setEnableFakeLutEntries(false);
+    // Pack every sink into a 10 um x 10 um square (< minLengthSinkRegion_).
+    for (odb::dbInst* inst_obj : block_->getInsts()) {
+      place(inst_obj->getName(), 100 + (inst_obj->getId() % 5) * 2, 100);
+    }
+    alignClockPin(inst("xff199"), inst("icg_one"));
+  });
+
+  odb::dbInst* root_buf = inst("clkbuf_0_clk_regs");
+  ASSERT_NE(root_buf, nullptr);
+  int leaf_buf_count = 0;
+  for (odb::dbInst* inst_obj : block_->getInsts()) {
+    if (inst_obj->getName().starts_with("clkbuf_leaf_")) {
+      ++leaf_buf_count;
+      ASSERT_NE(inst_obj->findITerm("A")->getNet(), nullptr)
+          << inst_obj->getName();
+      EXPECT_EQ(clockDriver(inst_obj->getName(), "A"), "clkbuf_0_clk_regs");
+    }
+  }
+  EXPECT_GT(leaf_buf_count, 0);
+  EXPECT_TRUE(clockDriver("xff199", "CK").starts_with("clkbuf_leaf_"));
+  EXPECT_EQ(clockDriver("icg_one", "CK"), "clkbuf_0_clk_regs");
+  EXPECT_TRUE(reachesClockPort(inst("xff199")));
+  EXPECT_TRUE(reachesClockPort(inst("icg_one")));
 }
 
 }  // namespace
