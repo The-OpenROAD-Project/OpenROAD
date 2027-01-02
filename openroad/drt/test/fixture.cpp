@@ -750,6 +750,23 @@ void Fixture::makeMinimumCut(frLayerNum layerNum,
   layer->addMinimumcutConstraint(rptr);
 }
 
+void Fixture::makeMinimumCutWithin(frLayerNum layerNum,
+                                   int numCuts,
+                                   frCoord width,
+                                   frCoord cutDistance,
+                                   frMinimumcutConnectionEnum connection)
+{
+  auto con = std::make_unique<frMinimumcutConstraint>();
+  auto layer = design->getTech()->getLayer(layerNum);
+  auto rptr = con.get();
+  con->setNumCuts(numCuts);
+  con->setWidth(width);
+  con->setWithin(cutDistance);
+  con->setConnection(connection);
+  design->getTech()->addUConstraint(std::move(con));
+  layer->addMinimumcutConstraint(rptr);
+}
+
 frNet* Fixture::makeNet(const char* name)
 {
   frBlock* block = design->getTopBlock();
@@ -785,6 +802,37 @@ frViaDef* Fixture::makeViaDef(const char* name,
     }
   }
 
+  return tech->addVia(std::move(via_p));
+}
+
+frViaDef* Fixture::makeMultiCutViaDef(const char* name,
+                                      frLayerNum layer_num,
+                                      const odb::Rect& box,
+                                      const std::vector<odb::Rect>& cut_boxes)
+{
+  auto tech = design->getTech();
+  auto via_p = std::make_unique<frViaDef>(name);
+  for (frLayerNum l = layer_num - 1; l <= layer_num + 1; l++) {
+    auto add_fig = [&](const odb::Rect& bbox) {
+      auto fig = std::make_unique<frRect>();
+      fig->setBBox(bbox);
+      fig->setLayerNum(l);
+      if (l == layer_num - 1) {
+        via_p->addLayer1Fig(std::move(fig));
+      } else if (l == layer_num) {
+        via_p->addCutFig(std::move(fig));
+      } else {
+        via_p->addLayer2Fig(std::move(fig));
+      }
+    };
+    if (l == layer_num) {
+      for (const auto& cut_box : cut_boxes) {
+        add_fig(cut_box);
+      }
+    } else {
+      add_fig(box);
+    }
+  }
   return tech->addVia(std::move(via_p));
 }
 

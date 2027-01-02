@@ -7,6 +7,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -44,6 +45,68 @@ using polygon_t = bg::model::polygon<point_t>;
 using mpolygon_t = bg::model::multi_polygon<polygon_t>;
 
 namespace {
+struct CutDSU
+{
+  std::vector<int> parent;
+  std::vector<int> size;
+
+  explicit CutDSU(int n) : parent(n), size(n, 1)
+  {
+    std::iota(parent.begin(), parent.end(), 0);
+  }
+  int find(int x)
+  {
+    while (parent[x] != x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  }
+  void unite(int a, int b)
+  {
+    a = find(a);
+    b = find(b);
+    if (a == b) {
+      return;
+    }
+    if (size[a] < size[b]) {
+      std::swap(a, b);
+    }
+    parent[b] = a;
+    size[a] += size[b];
+  }
+};
+
+int64_t rectOverlapArea(const gcRect* a, const gcRect* b)
+{
+  const frCoord dx
+      = std::min(gtl::xh(*a), gtl::xh(*b)) - std::max(gtl::xl(*a), gtl::xl(*b));
+  const frCoord dy
+      = std::min(gtl::yh(*a), gtl::yh(*b)) - std::max(gtl::yl(*a), gtl::yl(*b));
+  if (dx <= 0 || dy <= 0) {
+    return 0;
+  }
+  return static_cast<int64_t>(dx) * dy;
+}
+
+// Pick the maxrect that gives the best marker for a cut. A fixed cut prefers
+// a non-fixed maxrect so fixed/fixed pairs stay suppressed; otherwise prefer a
+// maxrect that fully contains the cut, then the largest overlap.
+bool preferWideRect(const gcRect* candidate,
+                    const gcRect* current,
+                    const gcRect* cut)
+{
+  if (cut->isFixed() && candidate->isFixed() != current->isFixed()) {
+    return !candidate->isFixed();
+  }
+  const bool candidate_contains = gtl::contains(*candidate, *cut);
+  const bool current_contains = gtl::contains(*current, *cut);
+  if (candidate_contains != current_contains) {
+    return candidate_contains;
+  }
+  return rectOverlapArea(candidate, cut) > rectOverlapArea(current, cut);
+}
+
 bool isConcaveCornerOverlap(gcCorner* corner,
                             frCoord cornerX,
                             frCoord cornerY,
@@ -4106,6 +4169,9 @@ void FlexGCWorker::Impl::checkMinimumCut_main(gcRect* rect)
   auto width = rect->width();
   auto length = rect->length();
   for (auto con : layer->getMinimumcutConstraints()) {
+    if (!con->hasLength() && con->hasWithin()) {
+      continue;
+    }
     if (width < con->getWidth()) {
       continue;
     }
@@ -4168,6 +4234,134 @@ void FlexGCWorker::Impl::checkMinimumCut_main(gcRect* rect)
   }
 }
 
+void FlexGCWorker::Impl::checkMinimumCut_pin(gcPin* pin, frLayerNum layer_num)
+{
+  auto* layer = getTech()->getLayer(layer_num);
+  for (auto con : layer->getMinimumcutConstraints()) {
+    if (!con->hasLength() && con->hasWithin()) {
+      checkMinimumCut_within(pin, layer_num, con);
+    }
+  }
+  for (auto& maxrect : pin->getMaxRectangles()) {
+    checkMinimumCut_main(maxrect.get());
+  }
+}
+
+void FlexGCWorker::Impl::checkMinimumCut_within(gcPin* pin,
+                                                frLayerNum layerNum,
+                                                frMinimumcutConstraint* con)
+{
+  const int num_cuts = con->getNumCuts();
+  const frCoord within = con->getCutDistance();
+  if (num_cuts <= 1 || !con->hasWithin()) {
+    return;
+  }
+
+  // A connected wide metal polygon can decompose into several maxrects.
+  // Collect every maxrect of this pin that is wide enough for the rule.
+  std::vector<gcRect*> wide_rects;
+  for (const auto& rect : pin->getMaxRectangles()) {
+    if (rect->width() >= con->getWidth()) {
+      wide_rects.push_back(rect.get());
+    }
+  }
+  if (wide_rects.empty()) {
+    return;
+  }
+
+  // Connections from above and below are separate via layers.
+  std::vector<frLayerNum> cut_layers;
+  if (con->getConnection() != frMinimumcutConnectionEnum::FROMABOVE
+      && layerNum > getTech()->getBottomLayerNum()) {
+    cut_layers.push_back(layerNum - 1);
+  }
+  if (con->getConnection() != frMinimumcutConnectionEnum::FROMBELOW
+      && layerNum < getTech()->getTopLayerNum()) {
+    cut_layers.push_back(layerNum + 1);
+  }
+
+  for (const frLayerNum cut_layer : cut_layers) {
+    // Deduplicate cuts found through more than one maxrect.
+    std::vector<std::pair<gcRect*, gcRect*>> cuts;
+    for (gcRect* wide : wide_rects) {
+      std::vector<rq_box_value_t<gcRect*>> results;
+      getWorkerRegionQuery().queryMaxRectangle(*wide, cut_layer, results);
+      for (auto& [box, cut] : results) {
+        if (cut->getNet() != pin->getNet() || rectOverlapArea(wide, cut) == 0) {
+          continue;
+        }
+        auto it
+            = std::find_if(cuts.begin(), cuts.end(), [cut](const auto& entry) {
+                return entry.first == cut;
+              });
+        if (it == cuts.end()) {
+          cuts.emplace_back(cut, wide);
+        } else if (preferWideRect(wide, it->second, cut)) {
+          it->second = wide;
+        }
+      }
+    }
+    if (cuts.empty()) {
+      continue;
+    }
+
+    std::ranges::sort(cuts, [](const auto& a, const auto& b) {
+      const gcRect* lhs = a.first;
+      const gcRect* rhs = b.first;
+      if (gtl::xl(*lhs) != gtl::xl(*rhs)) {
+        return gtl::xl(*lhs) < gtl::xl(*rhs);
+      }
+      if (gtl::yl(*lhs) != gtl::yl(*rhs)) {
+        return gtl::yl(*lhs) < gtl::yl(*rhs);
+      }
+      if (gtl::xh(*lhs) != gtl::xh(*rhs)) {
+        return gtl::xh(*lhs) < gtl::xh(*rhs);
+      }
+      return gtl::yh(*lhs) < gtl::yh(*rhs);
+    });
+    const int n = static_cast<int>(cuts.size());
+
+    // Cuts connected by gaps strictly less than WITHIN form one via array.
+    // Use connected components so a chain of adjacent cuts counts together,
+    // like the cuts of a multi-row via array.
+    CutDSU dsu(n);
+    const frSquaredDistance within_sq
+        = static_cast<frSquaredDistance>(within)
+          * static_cast<frSquaredDistance>(within);
+    for (int i = 0; i < n; ++i) {
+      gcRect* cut_i = cuts[i].first;
+      for (int j = i + 1; j < n; ++j) {
+        gcRect* cut_j = cuts[j].first;
+        if (static_cast<frCoord>(gtl::xl(*cut_j) - gtl::xh(*cut_i)) >= within) {
+          break;
+        }
+        const frSquaredDistance cut_dist_sq
+            = gtl::square_euclidean_distance(*cut_i, *cut_j);
+        if (cut_dist_sq < within_sq) {
+          dsu.unite(i, j);
+        }
+      }
+    }
+
+    std::vector<int> comp_size(n, 0);
+    for (int i = 0; i < n; ++i) {
+      comp_size[dsu.find(i)]++;
+    }
+
+    for (int i = 0; i < n; ++i) {
+      if (comp_size[dsu.find(i)] >= num_cuts) {
+        continue;
+      }
+      gcRect* cut = cuts[i].first;
+      gcRect* wide = cuts[i].second;
+      if (cut->isFixed() && wide->isFixed()) {
+        continue;
+      }
+      checkMinimumCut_marker(wide, cut, con);
+    }
+  }
+}
+
 void FlexGCWorker::Impl::checkMinimumCut()
 {
   if (targetNet_) {
@@ -4183,9 +4377,7 @@ void FlexGCWorker::Impl::checkMinimumCut()
         continue;
       }
       for (auto& pin : targetNet_->getPins(i)) {
-        for (auto& maxrect : pin->getMaxRectangles()) {
-          checkMinimumCut_main(maxrect.get());
-        }
+        checkMinimumCut_pin(pin.get(), i);
       }
     }
   } else {
@@ -4202,9 +4394,7 @@ void FlexGCWorker::Impl::checkMinimumCut()
       }
       for (auto& net : getNets()) {
         for (auto& pin : net->getPins(i)) {
-          for (auto& maxrect : pin->getMaxRectangles()) {
-            checkMinimumCut_main(maxrect.get());
-          }
+          checkMinimumCut_pin(pin.get(), i);
         }
       }
     }
