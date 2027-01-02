@@ -179,6 +179,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
     observer_estimated_nets_.clear();
     deferred_ideal_clock_nets_.clear();
   }
+  // True from a successful read_spef until the next estimate_parasitics.
+  bool spefWasRead() const { return spef_read_; }
   // Where the parasitics came from: spef, placement, global_routing or none.
   const char* parasiticsSource() const;
   void estimateWireParasitics(sta::SpefWriter* spef_writer = nullptr);
@@ -203,6 +205,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool isDeferringGrtUpdates() const { return defer_grt_updates_; }
   bool hasDeferredGrtUpdate(const sta::Net* net) const;
   void eraseParasitics(const sta::Net* net);
+  void deleteParasiticNetwork(const odb::dbNet* net);
   bool parasiticsValid() const;
 
   ParasiticsSrc getParasiticsSrc() { return parasitics_src_; }
@@ -312,6 +315,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
     std::vector<ParasiticsCapacitance> clk_cap;     // Farads/meter
   };
 
+  // Delete net's parasitic network in every scene and min/max corner.
+  void deleteParasiticNetworkAllScenes(const sta::Net* net);
   odb::dbTech* currentTech() const;
   WireRC& wireRC(odb::dbTech* tech) { return wire_rc_[tech]; }
   // Resolve one WireRC category for the current technology; a category left

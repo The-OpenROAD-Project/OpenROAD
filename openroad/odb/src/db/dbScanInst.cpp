@@ -180,6 +180,9 @@ void dbScanInst::setScanEnable(dbITerm* scan_enable)
 std::variant<dbBTerm*, dbITerm*> dbScanInst::getScanEnable() const
 {
   const _dbScanInst* scan_inst = impl(this);
+  if (!scan_inst->scan_enable_.isValid()) {
+    return static_cast<dbBTerm*>(nullptr);
+  }
   _dbBlock* block = static_cast<_dbBlock*>(scan_inst->getOwner());
   _dbDft* dft = block->dft_tbl_->getPtr(block->dft_);
   const dbScanPin* scan_enable

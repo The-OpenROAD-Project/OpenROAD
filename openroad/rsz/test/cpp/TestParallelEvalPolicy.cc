@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <map>
@@ -16,11 +17,13 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "BatchSelector.hh"
 #include "BottleneckAnalysis.hh"
+#include "DecomposeMtCandidate.hh"
 #include "DelayEstimator.hh"
 #include "MoveCandidate.hh"
 #include "MoveCommitter.hh"
@@ -30,12 +33,15 @@
 #include "Rebuffer.hh"
 #include "RebufferMtGenerator.hh"
 #include "RepairSetupContext.hh"
+#include "RepairSetupProfiler.hh"
 #include "SequentialTimingEstimator.hh"
 #include "SetupParallelEvalPolicy.hh"
 #include "SizeUpMtCandidate.hh"
 #include "TestResizerMtFixture.hh"
 #include "UnbufferMtCandidate.hh"
 #include "VtSwapMtCandidate.hh"
+#include "decompose/DecomposeTypes.hh"
+#include "decompose/LogicDecomposer.hh"
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
@@ -249,6 +255,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
       MoveType::kSizeUp,
       MoveType::kBuffer,
       MoveType::kSplitLoad,
+      MoveType::kDecompose,
   };
   EXPECT_EQ(ResizerTestPeer::moveSequence(policy), without_vt_swap);
 
@@ -269,6 +276,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
   const std::vector<MoveType> unbuffer_and_size_up{
       MoveType::kUnbuffer,
       MoveType::kSizeUp,
+      MoveType::kDecompose,
   };
   EXPECT_EQ(ResizerTestPeer::moveSequence(filtered), unbuffer_and_size_up);
 }
@@ -395,10 +403,15 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   RepairSetupContext setup_context(resizer_);
 
   // -skip_buffering keeps RebufferMt, which needs wire RC, out of every run
-  // below.  The default sequence then holds UnbufferMt and SizeUpMt.
+  // below.  The default sequence then holds UnbufferMt, SizeUpMt and
+  // DecomposeMt.
   OptimizerRunConfig base;
   base.skip_buffering = true;
   const std::vector<MoveType> size_up_only{MoveType::kSizeUp};
+  const std::vector<MoveType> size_up_and_decompose{
+      MoveType::kSizeUp,
+      MoveType::kDecompose,
+  };
 
   // Under the default sequence the tail adds its pin swaps and size down.
   SetupParallelEvalPolicy default_policy(
@@ -408,6 +421,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   const std::vector<MoveType> default_tail{
       MoveType::kUnbuffer,
       MoveType::kSizeUp,
+      MoveType::kDecompose,
       MoveType::kSwapPins,
       MoveType::kSizeDownFanout,
   };
@@ -422,7 +436,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
       resizer_, committer, setup_context, skipped);
   ASSERT_TRUE(skipped_policy.start());
   ASSERT_TRUE(ResizerTestPeer::startWnsTail(skipped_policy, "test"));
-  EXPECT_EQ(generatorTypes(skipped_policy), size_up_only);
+  EXPECT_EQ(generatorTypes(skipped_policy), size_up_and_decompose);
 
   // An explicit -sequence is the complete move set, tail included.
   OptimizerRunConfig requested = base;
@@ -1134,8 +1148,16 @@ TEST_F(TestResizerMt, ParallelEvalKeptInstancesSkipDeletedOnes)
       = odb::dbInst::create(block_, db_->findMaster("BUF_X1"), "deleted_probe");
   ASSERT_NE(deleted_db_inst, nullptr);
   const std::vector<InstanceRecord> records{
-      {.inst = db_network_->dbToSta(kept_db_inst), .name = "target"},
-      {.inst = db_network_->dbToSta(deleted_db_inst), .name = "deleted_probe"},
+      {
+          .inst = db_network_->dbToSta(kept_db_inst),
+          .name = "target",
+          .extra_victims = {},
+      },
+      {
+          .inst = db_network_->dbToSta(deleted_db_inst),
+          .name = "deleted_probe",
+          .extra_victims = {},
+      },
   };
 
   // The next instance may take the address of the deleted one.
@@ -1145,6 +1167,46 @@ TEST_F(TestResizerMt, ParallelEvalKeptInstancesSkipDeletedOnes)
 
   EXPECT_EQ(keptInstances(db_network_, records),
             std::vector<sta::Instance*>{records[0].inst});
+}
+
+// A victim deleted and recreated by rollback may land at a new dbInst* address
+// when another instance occupies its old slot; keptInstances() must still
+// resolve both the primary victim and extra_victims by name.
+TEST_F(TestResizerMt,
+       ParallelEvalKeptInstancesResolvesRestoredInstanceAtNewAddress)
+{
+  odb::dbMaster* buffer = db_->findMaster("BUF_X1");
+  ASSERT_NE(buffer, nullptr);
+  odb::dbInst* orig_db_inst
+      = odb::dbInst::create(block_, buffer, "victim_orig");
+  odb::dbInst* extra_db_inst
+      = odb::dbInst::create(block_, buffer, "victim_extra");
+  ASSERT_NE(orig_db_inst, nullptr);
+  ASSERT_NE(extra_db_inst, nullptr);
+
+  const std::vector<InstanceRecord> records{
+      {
+          .inst = db_network_->dbToSta(orig_db_inst),
+          .name = "victim_orig",
+          .extra_victims = {"victim_extra"},
+      },
+  };
+
+  // Occupy the deleted victim's OpenDB slot before recreating it by name so
+  // the restored dbInst* has a distinct address.
+  odb::dbInst::destroy(orig_db_inst);
+  odb::dbInst* spacer = odb::dbInst::create(block_, buffer, "slot_spacer");
+  ASSERT_NE(spacer, nullptr);
+  odb::dbInst* restored_db_inst
+      = odb::dbInst::create(block_, buffer, "victim_orig");
+  ASSERT_NE(restored_db_inst, nullptr);
+  ASSERT_NE(restored_db_inst, orig_db_inst);
+
+  EXPECT_EQ(keptInstances(db_network_, records),
+            (std::vector<sta::Instance*>{
+                db_network_->dbToSta(restored_db_inst),
+                db_network_->dbToSta(extra_db_inst),
+            }));
 }
 
 // A new instance at the address of a deleted one does not inherit its tabu,
@@ -1943,12 +2005,12 @@ TEST(TestParallelEvalRules, ParallelEvalTailLimitsSpeculation)
   EXPECT_FALSE(tail.maySpeculate());
   tail.beginSpeculativeStage();
   EXPECT_TRUE(tail.maySpeculate());
-  tail.keepSpeculative({{.inst = nullptr, .name = "a"}});
+  tail.keepSpeculative({{.inst = nullptr, .name = "a", .extra_victims = {}}});
   EXPECT_TRUE(tail.speculating());
   EXPECT_TRUE(tail.maySpeculate());
   tail.afterBatch(-1e-10f, -1e-10f, false);
   EXPECT_EQ(ResizerTestPeer::batchesWithoutGain(tail), 0);
-  tail.keepSpeculative({{.inst = nullptr, .name = "b"}});
+  tail.keepSpeculative({{.inst = nullptr, .name = "b", .extra_victims = {}}});
   EXPECT_FALSE(tail.maySpeculate());
 
   const std::vector<InstanceRecord> kept = tail.endSpeculation();
@@ -2960,6 +3022,450 @@ TEST_F(TestResizerMtSequential,
             db_->findMaster("DFF_X1"));
   ResizerTestPeer::undoBatch(policy);
   ep_.setIncrementalParasiticsEnabled(false);
+}
+
+TEST_F(TestResizerMt, SetupParallelEvalPolicySalvagesUnbufferCulpritWithoutUaf)
+{
+  prepareUniqueViolatingEndpoint();
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kUnbuffer, MoveType::kSizeUp};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  Target buf_target;
+  buf_target.driver_pin = db_network_->findPin("target/Z");
+  buf_target.endpoint_pin = db_network_->findPin("out2");
+  buf_target.unbuffer_gain = 10.0e-12f;
+  ASSERT_NE(buf_target.driver_pin, nullptr);
+
+  Target gate_target;
+  gate_target.driver_pin = db_network_->findPin("path_target/ZN");
+  gate_target.endpoint_pin = db_network_->findPin("path_out");
+  ASSERT_NE(gate_target.driver_pin, nullptr);
+  sta::LibertyCell* nand2_x2 = db_network_->findLibertyCell("NAND2_X2");
+  ASSERT_NE(nand2_x2, nullptr);
+
+  std::vector<TargetEvaluation> evals(2);
+  evals[0].candidates.push_back(
+      std::make_unique<UnbufferMtCandidate>(resizer_, buf_target));
+  evals[0].estimates.push_back({.legal = true, .score = 10.0e-12f});
+  evals[0].best_candidate = evals[0].candidates.front().get();
+
+  evals[1].candidates.push_back(std::make_unique<SizeUpMtCandidate>(
+      resizer_,
+      gate_target,
+      db_network_->findInstance("path_target"),
+      nand2_x2,
+      1.0f));
+  evals[1].estimates.push_back({.legal = true, .score = 5.0e-12f});
+  evals[1].best_candidate = evals[1].candidates.front().get();
+
+  BatchSelection sel;
+  sel.evaluation_indices = {0, 1};
+
+  ResizerTestPeer::openBatchJournal(policy);
+  int batch_moves = ResizerTestPeer::commitBatch(policy, evals, sel);
+  ASSERT_EQ(batch_moves, 2);
+  // The buffer was deleted by UnbufferMtCandidate::apply().
+  ASSERT_EQ(block_->findInst("target"), nullptr);
+
+  // Salvaging with the deleted kUnbuffer culprit must not dereference its
+  // deleted pin before rollback, must restore it via rollback, and must record
+  // it on the miss tabu once restored.
+  ResizerTestPeer::SalvagePlan plan;
+  plan.reverts = {evals[0].best_candidate};
+  plan.tabu_reverts = true;
+  plan.allow_rollback = true;
+  (void) ResizerTestPeer::salvageMissedBatch(
+      policy, evals, sel, std::move(plan), batch_moves);
+
+  odb::dbInst* restored_buf = block_->findInst("target");
+  ASSERT_NE(restored_buf, nullptr);
+  EXPECT_TRUE(
+      ResizerTestPeer::tabu(policy).isTabu(db_network_->dbToSta(restored_buf)));
+  EXPECT_GT(batch_moves, 0);
+  if (ResizerTestPeer::batchJournalOpen(policy)) {
+    ResizerTestPeer::undoBatch(policy);
+  }
+  policy.finish();
+}
+
+TEST_F(
+    TestResizerMt,
+    SetupParallelEvalPolicyFailedRollbackSalvagePreservesBatchMovesAndUndoState)
+{
+  prepareUniqueViolatingEndpoint();
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kUnbuffer};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  Target buf0_target;
+  buf0_target.driver_pin = db_network_->findPin("target/Z");
+  buf0_target.endpoint_pin = db_network_->findPin("out2");
+  buf0_target.unbuffer_gain = 10.0e-12f;
+
+  Target buf1_target;
+  buf1_target.driver_pin = db_network_->findPin("path_pre1/Z");
+  buf1_target.endpoint_pin = db_network_->findPin("path_out");
+  buf1_target.unbuffer_gain = 8.0e-12f;
+
+  std::vector<TargetEvaluation> evals(2);
+  evals[0].candidates.push_back(
+      std::make_unique<UnbufferMtCandidate>(resizer_, buf0_target));
+  evals[0].estimates.push_back({.legal = true, .score = 10.0e-12f});
+  evals[0].best_candidate = evals[0].candidates.front().get();
+
+  evals[1].candidates.push_back(
+      std::make_unique<UnbufferMtCandidate>(resizer_, buf1_target));
+  evals[1].estimates.push_back({.legal = true, .score = 8.0e-12f});
+  evals[1].best_candidate = evals[1].candidates.front().get();
+
+  BatchSelection sel;
+  sel.evaluation_indices = {0, 1};
+
+  ResizerTestPeer::openBatchJournal(policy);
+  int batch_moves = ResizerTestPeer::commitBatch(policy, evals, sel);
+  ASSERT_EQ(batch_moves, 2);
+
+  // Rollback skips all kUnbuffer moves, leaving 0 re-committed moves.
+  // salvageMissedBatch() must fail without zeroing the caller's batch_moves or
+  // discarding batch_instances_, while tentativeMoves() stays 0 so speculation
+  // cannot build on an empty journal.
+  ResizerTestPeer::SalvagePlan plan;
+  plan.reverts = {evals[0].best_candidate};
+  plan.tabu_reverts = true;
+  plan.allow_rollback = true;
+  EXPECT_FALSE(ResizerTestPeer::salvageMissedBatch(
+      policy, evals, sel, std::move(plan), batch_moves));
+  EXPECT_EQ(batch_moves, 2);
+  EXPECT_EQ(ResizerTestPeer::tentativeMoves(policy), 0);
+  EXPECT_EQ(ResizerTestPeer::batchInstances(policy).size(), 2u);
+
+  ResizerTestPeer::undoBatch(policy);
+  policy.finish();
+}
+
+TEST_F(
+    TestResizerMt,
+    SetupParallelEvalPolicySelectCommittedBatchMovesEnforcesSalvageInvariants)
+{
+  prepareUniqueViolatingEndpoint();
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kSizeUp, MoveType::kDecompose};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+  ResizerTestPeer::setDecomposeBatchCap(policy,
+                                        /*batch_pct=*/0.0f,
+                                        /*batch_cap=*/1);
+
+  LogicDecomposer decomposer(resizer_);
+  sta::LibertyCell* nand2_x2 = db_network_->findLibertyCell("NAND2_X2");
+  sta::LibertyCell* buf_x2 = db_network_->findLibertyCell("BUF_X2");
+  ASSERT_NE(nand2_x2, nullptr);
+  ASSERT_NE(buf_x2, nullptr);
+
+  Target t0;
+  t0.driver_pin = db_network_->findPin("path_target/ZN");
+  t0.slack = -200.0e-12f;
+  Target t1;
+  t1.driver_pin = db_network_->findPin("target/Z");
+  t1.slack = -100.0e-12f;
+
+  auto make_restructuring_plan = [](const std::string& name) {
+    auto plan = std::make_shared<DecompPlan>();
+    plan->orig_inst_name = name;
+    plan->nodes.resize(2);
+    return plan;
+  };
+
+  std::vector<TargetEvaluation> evals(2);
+  evals[0].candidates.push_back(std::make_unique<DecomposeMtCandidate>(
+      resizer_, t0, decomposer, make_restructuring_plan("path_target")));
+  evals[0].estimates.push_back({.legal = true, .score = 20.0e-12f});
+  evals[0].candidates.push_back(std::make_unique<SizeUpMtCandidate>(
+      resizer_, t0, db_network_->findInstance("path_target"), nand2_x2, 1.0f));
+  evals[0].estimates.push_back({.legal = true, .score = 10.0e-12f});
+  evals[0].best_candidate = evals[0].candidates[0].get();
+
+  evals[1].candidates.push_back(std::make_unique<DecomposeMtCandidate>(
+      resizer_, t1, decomposer, make_restructuring_plan("target")));
+  evals[1].estimates.push_back({.legal = true, .score = 15.0e-12f});
+  evals[1].candidates.push_back(std::make_unique<SizeUpMtCandidate>(
+      resizer_, t1, db_network_->findInstance("target"), buf_x2, 1.0f));
+  evals[1].estimates.push_back({.legal = true, .score = 8.0e-12f});
+  evals[1].best_candidate = evals[1].candidates[0].get();
+
+  MoveCandidate* dec0 = evals[0].candidates[0].get();
+  MoveCandidate* swap0 = evals[0].candidates[1].get();
+  MoveCandidate* swap1 = evals[1].candidates[1].get();
+
+  BatchSelection sel;
+  sel.evaluation_indices = {0, 1};
+
+  // Initial commit: worst-slack dec0 gets the single decompose slot; dec1 is
+  // capped to its cell-swap fallback swap1.
+  std::vector<MoveCandidate*> initial
+      = ResizerTestPeer::selectCommittedBatchMoves(policy, evals, sel, nullptr);
+  ASSERT_EQ(initial.size(), 2u);
+  EXPECT_EQ(initial[0], dec0);
+  EXPECT_EQ(initial[1], swap1);
+
+  // Culprit salvage skipping dec0: dec0 falls back to swap0, and previously
+  // capped dec1 MUST NOT be newly promoted into the vacated decompose slot.
+  std::unordered_set<const MoveCandidate*> skip_dec0{dec0};
+  std::vector<MoveCandidate*> salvaged
+      = ResizerTestPeer::selectCommittedBatchMoves(
+          policy, evals, sel, &skip_dec0, /*allow_swap_fallback=*/true);
+  ASSERT_EQ(salvaged.size(), 2u);
+  EXPECT_EQ(salvaged[0], swap0);
+  EXPECT_EQ(salvaged[1], swap1);
+
+  // bank_split salvage (allow_swap_fallback = false): skipped dec0 and skipped
+  // swap1 must both be dropped outright rather than replaced by non-bank swaps.
+  std::unordered_set<const MoveCandidate*> skip_both{dec0, swap1};
+  std::vector<MoveCandidate*> bank_only
+      = ResizerTestPeer::selectCommittedBatchMoves(
+          policy, evals, sel, &skip_both, /*allow_swap_fallback=*/false);
+  ASSERT_EQ(bank_only.size(), 2u);
+  EXPECT_EQ(bank_only[0], nullptr);
+  EXPECT_EQ(bank_only[1], nullptr);
+
+  policy.finish();
+}
+
+TEST_F(TestResizerMt,
+       SetupParallelEvalPolicyGatesDecomposeTuningAndHonorsPostGrtRepairTnsZero)
+{
+  // Build multiple violating endpoints so -repair_tns 0 endpoint limiting is
+  // observable.
+  resizer_.runRepairSetupPreamble();
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  for (const char* port_name : {"out0", "out1", "out2", "path_out"}) {
+    sta_->setOutputDelay(db_network_->findPin(port_name),
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         false,
+                         1e-9,
+                         sdc);
+  }
+  resizer_.updateParasiticsAndTiming();
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+
+  // Non-decompose -sequence must retain upstream wns_reserve_pct (10) and
+  // leave decompose regime state untouched.
+  OptimizerRunConfig no_dec_cfg;
+  no_dec_cfg.sequence = {MoveType::kVtSwap, MoveType::kSizeUp};
+  SetupParallelEvalPolicy no_dec_policy(
+      resizer_, committer, setup_context, no_dec_cfg);
+  ASSERT_TRUE(no_dec_policy.start());
+  EXPECT_EQ(ResizerTestPeer::wnsReservePct(no_dec_policy),
+            OptimizationPolicyConfig::forParallelEval(no_dec_cfg.effort)
+                .parallel_eval.selector.wns_reserve_pct);
+  EXPECT_EQ(ResizerTestPeer::initialFep(no_dec_policy), 0u);
+  no_dec_policy.finish();
+
+  // Post-GRT -repair_tns 0 must still limit batches to the single worst
+  // endpoint and must not silently start small-batch retry.
+  ep_.setParasiticsSrc(est::ParasiticsSrc::kGlobalRouting);
+  OptimizerRunConfig grt_wns_cfg;
+  grt_wns_cfg.skip_buffering = true;
+  grt_wns_cfg.repair_tns_end_percent = 0.0;
+  SetupParallelEvalPolicy grt_policy(
+      resizer_, committer, setup_context, grt_wns_cfg);
+  ASSERT_TRUE(grt_policy.start());
+  EXPECT_EQ(ResizerTestPeer::wnsReservePct(grt_policy), 25);
+  EXPECT_EQ(ResizerTestPeer::collectTargetEndpoints(grt_policy), 1u);
+  EXPECT_FALSE(ResizerTestPeer::smallBatchRetryStarted(grt_policy));
+  grt_policy.finish();
+  ep_.setParasiticsSrc(est::ParasiticsSrc::kPlacement);
+}
+
+TEST_F(TestResizerMt,
+       SetupParallelEvalPolicyDropsDecomposeUnderSpefAndDetailedRouting)
+{
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  prepareUniqueViolatingEndpoint();
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  const int base_wns_reserve
+      = OptimizationPolicyConfig::forParallelEval(OptimizerRunConfig{}.effort)
+            .parallel_eval.selector.wns_reserve_pct;
+
+  // Under detailed-routing parasitics, selectMoveSequence() must drop
+  // kDecompose with RSZ-0113 before setting wns_reserve_pct or
+  // configureDecomposeRegime().
+  ep_.setParasiticsSrc(est::ParasiticsSrc::kDetailedRouting);
+  OptimizerRunConfig drt_cfg;
+  SetupParallelEvalPolicy drt_policy(
+      resizer_, committer, setup_context, drt_cfg);
+  testing::internal::CaptureStdout();
+  const bool drt_ok = drt_policy.start();
+  const std::string drt_out = testing::internal::GetCapturedStdout();
+  ASSERT_TRUE(drt_ok);
+  EXPECT_NE(drt_out.find("RSZ-0113"), std::string::npos);
+  EXPECT_EQ(ResizerTestPeer::wnsReservePct(drt_policy), base_wns_reserve);
+  EXPECT_EQ(ResizerTestPeer::initialFep(drt_policy), 0u);
+  drt_policy.finish();
+
+  // Under SPEF parasitics, selectMoveSequence() must drop kDecompose with
+  // RSZ-0115 before setting wns_reserve_pct or configureDecomposeRegime().
+  ep_.setParasiticsSrc(est::ParasiticsSrc::kPlacement);
+  ep_.spefRead();
+  OptimizerRunConfig spef_cfg;
+  SetupParallelEvalPolicy spef_policy(
+      resizer_, committer, setup_context, spef_cfg);
+  testing::internal::CaptureStdout();
+  const bool spef_ok = spef_policy.start();
+  const std::string spef_out = testing::internal::GetCapturedStdout();
+  ASSERT_TRUE(spef_ok);
+  EXPECT_NE(spef_out.find("RSZ-0115"), std::string::npos);
+  EXPECT_EQ(ResizerTestPeer::wnsReservePct(spef_policy), base_wns_reserve);
+  EXPECT_EQ(ResizerTestPeer::initialFep(spef_policy), 0u);
+  spef_policy.finish();
+}
+
+TEST_F(TestResizerMt,
+       SetupParallelEvalPolicyAnalysisModeCapturesSwapFallbackObservers)
+{
+  ProfileTestDirectory directory;
+  prepareUniqueViolatingEndpoint();
+  resizer_.runRepairSetupPreamble();
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kSizeUp, MoveType::kDecompose};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+  ResizerTestPeer::setDecomposeBatchCap(policy,
+                                        /*batch_pct=*/0.0f,
+                                        /*batch_cap=*/1);
+
+  LogicDecomposer decomposer(resizer_);
+  sta::LibertyCell* nand2_x2 = db_network_->findLibertyCell("NAND2_X2");
+  sta::LibertyCell* buf_x2 = db_network_->findLibertyCell("BUF_X2");
+  ASSERT_NE(nand2_x2, nullptr);
+  ASSERT_NE(buf_x2, nullptr);
+
+  Target t0 = makeTarget("path_out", "path_target", "ZN");
+  t0.slack = -200.0e-12f;
+  Target t1 = makeTarget("out2", "target", "Z");
+  t1.slack = -100.0e-12f;
+  ASSERT_NE(t0.endpoint_path, nullptr);
+  ASSERT_NE(t1.endpoint_path, nullptr);
+
+  auto make_restructuring_plan = [](const std::string& name) {
+    auto plan = std::make_shared<DecompPlan>();
+    plan->orig_inst_name = name;
+    plan->nodes.resize(2);
+    return plan;
+  };
+
+  {
+    RepairSetupProfiler profiler(resizer_,
+                                 RepairSetupProfiler::Mode::kAnalysis,
+                                 directory.root().string());
+    profiler.beginPhase("PARALLEL_EVAL", 1);
+
+    ResizerTestPeer::BatchPool pool;
+    pool.evaluations.resize(2);
+    pool.evaluations[0].candidates.push_back(
+        std::make_unique<DecomposeMtCandidate>(
+            resizer_, t0, decomposer, make_restructuring_plan("path_target")));
+    pool.evaluations[0].estimates.push_back(
+        {.legal = true, .score = 20.0e-12f});
+    pool.evaluations[0].candidates.push_back(
+        std::make_unique<SizeUpMtCandidate>(
+            resizer_,
+            t0,
+            db_network_->findInstance("path_target"),
+            nand2_x2,
+            1.0f));
+    pool.evaluations[0].estimates.push_back(
+        {.legal = true, .score = 10.0e-12f});
+    pool.evaluations[0].best_candidate
+        = pool.evaluations[0].candidates[0].get();
+
+    pool.evaluations[1].candidates.push_back(
+        std::make_unique<DecomposeMtCandidate>(
+            resizer_, t1, decomposer, make_restructuring_plan("target")));
+    pool.evaluations[1].estimates.push_back(
+        {.legal = true, .score = 15.0e-12f});
+    pool.evaluations[1].candidates.push_back(
+        std::make_unique<SizeUpMtCandidate>(
+            resizer_, t1, db_network_->findInstance("target"), buf_x2, 1.0f));
+    pool.evaluations[1].estimates.push_back({.legal = true, .score = 8.0e-12f});
+    pool.evaluations[1].best_candidate
+        = pool.evaluations[1].candidates[0].get();
+
+    for (TargetEvaluation& eval : pool.evaluations) {
+      for (size_t i = 0; i < eval.candidates.size(); ++i) {
+        RepairSetupProfiler::moveGenerated(*eval.candidates[i]);
+        RepairSetupProfiler::moveEstimated(*eval.candidates[i],
+                                           eval.estimates[i]);
+      }
+    }
+
+    pool.selection.evaluation_indices = {0, 1};
+    ResizerTestPeer::recordSelection(policy, pool);
+
+    // Mutate and roll back a buffer on path_out so STA rebuilds graph edges
+    // and invalidates the raw Target::endpoint_path pointers captured before
+    // recordSelection().
+    Target unbuf_target;
+    unbuf_target.driver_pin = db_network_->findPin("path_pre1/Z");
+    unbuf_target.endpoint_pin = db_network_->findPin("path_out");
+    unbuf_target.unbuffer_gain = 1.0e-12f;
+    UnbufferMtCandidate unbuf(resizer_, unbuf_target);
+    committer.beginJournal();
+    ASSERT_TRUE(unbuf.apply().accepted);
+    resizer_.updateParasiticsAndTiming();
+    committer.restoreJournal();
+
+    // Commit with evals[0]'s decompose skipped: evals[0] falls back via
+    // salvage swap fallback and evals[1] uses its capped swap fallback. Both
+    // must reuse their pre-captured mode-3 observers without dereferencing
+    // stale Target::endpoint_path handles.
+    const std::unordered_set<const MoveCandidate*> skip
+        = {pool.evaluations[0].candidates[0].get()};
+    ResizerTestPeer::openBatchJournal(policy);
+    const int batch_moves = ResizerTestPeer::commitBatch(
+        policy, pool.evaluations, pool.selection, &skip, true);
+    EXPECT_EQ(batch_moves, 2);
+    EXPECT_EQ(block_->findInst("path_target")->getMaster(),
+              db_->findMaster("NAND2_X2"));
+    EXPECT_EQ(block_->findInst("target")->getMaster(),
+              db_->findMaster("BUF_X2"));
+    ResizerTestPeer::undoBatch(policy);
+    profiler.complete(true);
+  }
+
+  const std::filesystem::path run = directory.root() / "run_1";
+  EXPECT_NE(
+      readProfileFile(run / "stats.csv")
+          .find(",\"count\",\"analysis_selected_snapshots\",\"\",2,2,2\n"),
+      std::string::npos);
+  const std::string moves
+      = readProfileFile(run / "analysis" / "analysis_moves.csv");
+  EXPECT_NE(moves.find("path_target/ZN"), std::string::npos);
+  EXPECT_NE(moves.find("target/Z"), std::string::npos);
+  EXPECT_EQ(std::ranges::count(moves, '\n'), 3);
+  policy.finish();
 }
 
 }  // namespace rsz

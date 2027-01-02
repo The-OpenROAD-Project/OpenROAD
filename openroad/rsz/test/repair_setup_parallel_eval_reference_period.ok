@@ -14,11 +14,12 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -34.849 |     -241.8 |     46 | resp_msg[13]
-[DEBUG RSZ-repair_setup] PARALLEL_EVAL WNS tail after no_committed_moves at batch 20 (WNS 2.583e-11)
-    final |       0 |     243 |       45 |      0 |    16 |   +10.4% |   40.111 |        0.0 |      0 | resp_msg[13]
+[DEBUG RSZ-repair_setup] PARALLEL_EVAL WNS tail after no_committed_moves at batch 23 (WNS 3.060e-11)
+    final |       0 |     201 |       42 |      0 |    10 |   +12.1% |   40.004 |        0.0 |      0 | resp_msg[15]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0040] Inserted 45 buffers.
-[INFO RSZ-0051] Resized 243 instances: 35 up, 0 up match, 31 down, 177 VT
-[INFO RSZ-0043] Swapped pins on 16 instances.
-worst slack max 40.111
+[INFO RSZ-0045] Inserted 42 buffers, 1 to split loads.
+[INFO RSZ-0111] Applied 11 complex-gate decomposition moves.
+[INFO RSZ-0051] Resized 201 instances: 40 up, 0 up match, 8 down, 153 VT
+[INFO RSZ-0043] Swapped pins on 10 instances.
+worst slack max 40.004
 tns max 0.000

@@ -102,6 +102,12 @@ void OdbCallBack::inDbITermPostDisconnect(odb::dbITerm* iterm, odb::dbNet* net)
              iterm->getName(),
              net->getName());
   estimate_parasitics_->parasiticsInvalid(net);
+  // Deleting the net's ParasiticNetwork when its driver disconnects keeps
+  // incremental routing and STA from simulating a driverless network.
+  const Pin* pin = db_network_->dbToSta(iterm);
+  if (network_->isDriver(pin)) {
+    estimate_parasitics_->deleteParasiticNetwork(net);
+  }
 }
 
 void OdbCallBack::inDbInstSwapMasterAfter(odb::dbInst* inst)

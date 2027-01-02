@@ -599,6 +599,11 @@ int Opendp::disp(const Node* cell) const
   return sumXY(abs(init.x - cell->getLeft()), abs(init.y - cell->getBottom()));
 }
 
+bool Opendp::havePadding() const
+{
+  return padding_->havePadding();
+}
+
 int Opendp::padGlobalLeft() const
 {
   return padding_->padGlobalLeft().v;
@@ -617,6 +622,16 @@ int Opendp::padLeft(odb::dbInst* inst) const
 int Opendp::padRight(odb::dbInst* inst) const
 {
   return padding_->padRight(inst).v;
+}
+
+int Opendp::padLeft(odb::dbMaster* master) const
+{
+  return padding_->padLeft(master).v;
+}
+
+int Opendp::padRight(odb::dbMaster* master) const
+{
+  return padding_->padRight(master).v;
 }
 
 bool Opendp::isPdnAwareForCurrentBlock()

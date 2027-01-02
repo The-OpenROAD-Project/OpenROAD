@@ -38,9 +38,17 @@ bool Padding::isPaddedType(odb::dbInst* inst) const
   if (inst == nullptr) {
     return false;
   }
+  return isPaddedType(inst->getMaster());
+}
+
+bool Padding::isPaddedType(odb::dbMaster* master) const
+{
+  if (master == nullptr) {
+    return false;
+  }
 
   using odb::dbMasterType;
-  dbMasterType type = inst->getMaster()->getType();
+  dbMasterType type = master->getType();
   // Use switch so if new types are added we get a compiler warning.
   switch (type.getValue()) {
     case dbMasterType::CORE:
@@ -98,13 +106,21 @@ GridX Padding::padLeft(const Node* cell) const
 GridX Padding::padLeft(odb::dbInst* inst) const
 {
   if (isPaddedType(inst)) {
-    auto itr1 = inst_padding_map_.find(inst);
-    if (itr1 != inst_padding_map_.end()) {
-      return itr1->second.first;
+    auto itr = inst_padding_map_.find(inst);
+    if (itr != inst_padding_map_.end()) {
+      return itr->second.first;
     }
-    auto itr2 = master_padding_map_.find(inst->getMaster());
-    if (itr2 != master_padding_map_.end()) {
-      return itr2->second.first;
+    return padLeft(inst->getMaster());
+  }
+  return GridX{0};
+}
+
+GridX Padding::padLeft(odb::dbMaster* master) const
+{
+  if (isPaddedType(master)) {
+    auto itr = master_padding_map_.find(master);
+    if (itr != master_padding_map_.end()) {
+      return itr->second.first;
     }
     return pad_left_;
   }
@@ -119,13 +135,21 @@ GridX Padding::padRight(const Node* cell) const
 GridX Padding::padRight(odb::dbInst* inst) const
 {
   if (isPaddedType(inst)) {
-    auto itr1 = inst_padding_map_.find(inst);
-    if (itr1 != inst_padding_map_.end()) {
-      return itr1->second.second;
+    auto itr = inst_padding_map_.find(inst);
+    if (itr != inst_padding_map_.end()) {
+      return itr->second.second;
     }
-    auto itr2 = master_padding_map_.find(inst->getMaster());
-    if (itr2 != master_padding_map_.end()) {
-      return itr2->second.second;
+    return padRight(inst->getMaster());
+  }
+  return GridX{0};
+}
+
+GridX Padding::padRight(odb::dbMaster* master) const
+{
+  if (isPaddedType(master)) {
+    auto itr = master_padding_map_.find(master);
+    if (itr != master_padding_map_.end()) {
+      return itr->second.second;
     }
     return pad_right_;
   }

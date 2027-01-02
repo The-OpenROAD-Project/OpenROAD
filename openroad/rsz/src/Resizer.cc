@@ -254,6 +254,14 @@ double Resizer::maxArea() const
   return max_area_;
 }
 
+std::optional<double> Resizer::maxAreaHeadroom(const double added_area) const
+{
+  if (max_area_ <= 0.0) {
+    return std::nullopt;
+  }
+  return max_area_ - (design_area_ + added_area);
+}
+
 const PlacementDensityGrid* Resizer::placementDensityGrid()
 {
   // The block the db holds now, which block_ only follows at initBlock().
@@ -1584,9 +1592,20 @@ float Resizer::outputMaxCap(sta::Cell* cell, const sta::Scene* scene)
 float Resizer::outputMaxCap(const sta::LibertyPort* port,
                             const sta::Scene* scene)
 {
+  float limit = 0.0f;
+  bool exists = false;
+  findOutputMaxCap(port, scene, limit, exists);
+  return exists ? limit : 0.0;
+}
+
+void Resizer::findOutputMaxCap(const sta::LibertyPort* port,
+                               const sta::Scene* scene,
+                               float& limit,
+                               bool& exists)
+{
   const sta::MinMax* min_max = sta::MinMax::max();
-  float limit, limit1;
-  bool exists, exists1;
+  float limit1;
+  bool exists1;
   sta::Sdc* sdc = scene->sdc();
   // Default to top ("design") limit.
   sta::Cell* top_cell = network_->cell(network_->topInstance());
@@ -1607,7 +1626,6 @@ float Resizer::outputMaxCap(const sta::LibertyPort* port,
     limit = limit1;
     exists = true;
   }
-  return exists ? limit : 0.0;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -2319,6 +2337,88 @@ sta::LibertyCellSeq Resizer::getFastBufferSizes(
   return buffer_sizes;
 }
 
+bool Resizer::passesSizingAreaLimit(const int64_t source_area,
+                                    const int64_t cand_area) const
+{
+  // A zero-area source has no area limit.
+  if (!sizing_area_limit_.has_value() || source_area == 0) {
+    return true;
+  }
+  const double area_ratio
+      = static_cast<double>(cand_area) / static_cast<double>(source_area);
+  return !(area_ratio > *sizing_area_limit_);
+}
+
+bool Resizer::exceedsSizingLeakageLimit(
+    sta::LibertyCell* cand,
+    const std::optional<float> source_leakage)
+{
+  if (!sizing_leakage_limit_.has_value() || !source_leakage.has_value()) {
+    return false;
+  }
+  const double leakage_limit = *sizing_leakage_limit_;
+  const std::optional<float> cand_leakage = cellLeakage(cand);
+  if (!cand_leakage.has_value()) {
+    return false;
+  }
+  // The plain ratio, also for a zero or negative source leakage.
+  return (*cand_leakage / *source_leakage) > leakage_limit;
+}
+
+sta::LibertyCellSeq Resizer::filterLegalSizingCandidates(
+    sta::LibertyCell* source_cell,
+    const sta::LibertyCellSeq& candidates,
+    bool has_larger_cell)
+{
+  sta::LibertyCellSeq legal;
+  if (source_cell == nullptr) {
+    return legal;
+  }
+  dbMaster* orig_m = db_network_->staToDb(db_network_->cell(source_cell));
+  if (orig_m == nullptr) {
+    return legal;
+  }
+  const int64_t orig_db_area = orig_m->getArea();
+  const std::optional<float> orig_leak = sizing_leakage_limit_.has_value()
+                                             ? cellLeakage(source_cell)
+                                             : std::nullopt;
+  sta::LibertyCell* next_larger = nullptr;
+  int64_t next_larger_area = 0;
+  for (sta::LibertyCell* cand : candidates) {
+    // Exact user_function_class equality covers both unset ("") and
+    // vendor-classified cells identically to EquivCells matching.
+    if (cand == nullptr || cand == source_cell || dontUse(cand)
+        || !isLinkCell(cand)
+        || (match_cell_footprint_
+            && cand->footprint() != source_cell->footprint())
+        || cand->userFunctionClass() != source_cell->userFunctionClass()) {
+      continue;
+    }
+    dbMaster* cand_m = db_network_->staToDb(db_network_->cell(cand));
+    if (cand_m == nullptr) {
+      continue;
+    }
+    const int64_t cand_db_area = cand_m->getArea();
+    if (!passesSizingAreaLimit(orig_db_area, cand_db_area)) {
+      continue;
+    }
+    if (exceedsSizingLeakageLimit(cand, orig_leak)) {
+      if (cand_db_area > orig_db_area
+          && (next_larger == nullptr || cand_db_area < next_larger_area)) {
+        next_larger = cand;
+        next_larger_area = cand_db_area;
+      }
+      continue;
+    }
+    has_larger_cell |= (cand_db_area > orig_db_area);
+    legal.push_back(cand);
+  }
+  if (!has_larger_cell && next_larger != nullptr) {
+    legal.push_back(next_larger);
+  }
+  return legal;
+}
+
 sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
 {
   return findSwappableCells(source_cell).cells;
@@ -2379,20 +2479,13 @@ const Resizer::SwappableCells& Resizer::findSwappableCells(
         continue;
       }
 
-      if (sizing_area_limit_.has_value() && (source_cell_area != 0)
-          && (equiv_cell_master->getArea()
-                  / static_cast<double>(source_cell_area)
-              > sizing_area_limit_.value())) {
+      if (!passesSizingAreaLimit(source_cell_area,
+                                 equiv_cell_master->getArea())) {
         continue;
       }
 
-      bool exceeds_leakage_limit = false;
-      if (sizing_leakage_limit_ && source_cell_leakage) {
-        std::optional<float> equiv_cell_leakage = cellLeakage(equiv_cell);
-        exceeds_leakage_limit = equiv_cell_leakage
-                                && (*equiv_cell_leakage / *source_cell_leakage
-                                    > sizing_leakage_limit_.value());
-      }
+      const bool exceeds_leakage_limit
+          = exceedsSizingLeakageLimit(equiv_cell, source_cell_leakage);
 
       if (sizing_keep_site_) {
         if (master->getSite() != equiv_cell_master->getSite()) {
@@ -6973,6 +7066,19 @@ void Resizer::recountDesignAreaAfterUndo()
   }
 }
 
+void Resizer::undoEcoAndUpdateTiming()
+{
+  initForJournalRestore();
+  const bool had_edits = !odb::dbDatabase::ecoEmpty(block_);
+  odb::dbDatabase::undoEco(block_);
+  if (had_edits) {
+    recountDesignAreaAfterUndo();
+    updateParasiticsAndTiming();
+    // ECO undo can change the graph topology seen by later passes.
+    invalidateVertexOrdering();
+  }
+}
+
 void Resizer::updateParasiticsAndTiming()
 {
   if (estimate_parasitics_->isIncrementalParasiticsEnabled()) {
@@ -8130,6 +8236,9 @@ MoveType Resizer::moveTypeFromString(const std::string& s) const
   }
   if (lower == "buffer_to_inverters") {
     return MoveType::kBufferToInverters;
+  }
+  if (lower == "decompose") {
+    return MoveType::kDecompose;
   }
   // The Tcl and Python commands both parse -sequence here.
   logger_->error(RSZ, 3282, "-sequence: Invalid move type: {}.", s);

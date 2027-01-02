@@ -4,6 +4,7 @@
 #include "MoveCandidate.hh"
 
 #include <algorithm>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -31,6 +32,15 @@ bool MoveCandidate::isBankSwap() const
   return (type() == MoveType::kSizeUp || type() == MoveType::kVtSwap)
          && target_.sequential_timing_estimator != nullptr
          && target_.sequential_timing_estimator->kind() == FlipFlopKind::kBank;
+}
+
+std::vector<sta::Instance*> MoveCandidate::victimInstances() const
+{
+  std::vector<sta::Instance*> victims;
+  if (sta::Instance* inst = target_.inst(resizer_); inst != nullptr) {
+    victims.push_back(inst);
+  }
+  return victims;
 }
 
 std::vector<const sta::Pin*> MoveCandidate::cellSwapSidePins() const
@@ -155,7 +165,7 @@ MoveImpact MoveCandidate::impact() const
 
     appendUnique(impact.timing_dependency_instances,
                  network->instance(driver_pin));
-    appendUnique(impact.timing_dependency_nets, network->net(driver_pin));
+    appendPinNets(driver_pin, impact.timing_dependency_nets);
   }
 
   return impact;
@@ -164,13 +174,23 @@ MoveImpact MoveCandidate::impact() const
 void MoveCandidate::appendPinNets(const sta::Pin* pin,
                                   std::vector<sta::Net*>& nets) const
 {
+  appendPinNets(pin, {&nets});
+}
+
+void MoveCandidate::appendPinNets(
+    const sta::Pin* pin,
+    const std::initializer_list<std::vector<sta::Net*>*> net_lists) const
+{
   sta::Net* net = resizer_.network()->net(pin);
-  appendUnique(nets, net);
   // A hierarchical netlist gives a pin inside a module a net of its own; the
   // flat net orders two swaps on loads of one driver across modules.
   sta::Net* flat_net = resizer_.dbNetwork()->findFlatNet(pin);
-  if (flat_net != nullptr && flat_net != net) {
-    appendUnique(nets, flat_net);
+  const bool add_flat = flat_net != nullptr && flat_net != net;
+  for (std::vector<sta::Net*>* nets : net_lists) {
+    appendUnique(*nets, net);
+    if (add_flat) {
+      appendUnique(*nets, flat_net);
+    }
   }
 }
 

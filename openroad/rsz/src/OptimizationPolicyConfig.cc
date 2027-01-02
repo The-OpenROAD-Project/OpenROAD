@@ -73,6 +73,7 @@ float OptimizationPolicyConfig::scoreScale(const MoveType type) const
     case MoveType::kUnbuffer:
     case MoveType::kReroute:
     case MoveType::kBufferToInverters:
+    case MoveType::kDecompose:
     case MoveType::kCount:
       return 1.0f;
   }

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -70,6 +71,16 @@ class WorkerTimer
   std::chrono::steady_clock::time_point start_;
 };
 
+void addRecordTabu(const sta::dbNetwork* db_network,
+                   MissTabu& tabu,
+                   const InstanceRecord& record,
+                   const int batch_index)
+{
+  for (sta::Instance* inst : keptInstances(db_network, {record})) {
+    tabu.addTabu(inst, batch_index);
+  }
+}
+
 }  // namespace
 
 ParallelEvalPolicy::ParallelEvalPolicy(
@@ -120,6 +131,7 @@ void ParallelEvalPolicy::resetBatchState()
   batch_instances_.clear();
   batch_candidates_.clear();
   batch_swaps_.clear();
+  batch_watches_.clear();
   deferred_pending_nets_ = 0;
   work_.reset(graph_->vertexCount());
   tabu_.reset(resizer_.dbNetwork());
@@ -382,13 +394,17 @@ void ParallelEvalPolicy::estimateTargets(
   }
 
   const OptimizationPolicyConfig& policy_config = policy_config_;
+  const float prefer_swap_margin_sec = preferCellSwapMarginSec();
   thread_pool_->parallelFor(
       tasks,
-      [profiling, permissive_reason, &policy_config](
+      [profiling, permissive_reason, &policy_config, prefer_swap_margin_sec](
           TargetEvaluation* const& evaluation) {
         const WorkerTimer timer(profiling ? &evaluation->worker_elapsed
                                           : nullptr);
-        estimateTarget(*evaluation, permissive_reason, policy_config);
+        estimateTarget(*evaluation,
+                       permissive_reason,
+                       policy_config,
+                       prefer_swap_margin_sec);
       });
 
   // Fold the candidate counters into the profiler on the main thread, after
@@ -416,8 +432,12 @@ void ParallelEvalPolicy::estimateTargets(
 void ParallelEvalPolicy::estimateTarget(
     TargetEvaluation& evaluation,
     const char* permissive_reason,
-    const OptimizationPolicyConfig& policy_config)
+    const OptimizationPolicyConfig& policy_config,
+    const float prefer_swap_margin_sec)
 {
+  bool has_legal_swap = false;
+  float best_swap_score = -std::numeric_limits<float>::infinity();
+
   evaluation.estimates.reserve(evaluation.candidates.size());
   for (std::unique_ptr<MoveCandidate>& candidate : evaluation.candidates) {
     Estimate estimate = candidate->estimate();
@@ -436,10 +456,31 @@ void ParallelEvalPolicy::estimateTarget(
       continue;
     }
 
+    if (MoveCommitter::isRevertibleCellMove(candidate->type())
+        && (!has_legal_swap || estimate.score > best_swap_score)) {
+      has_legal_swap = true;
+      best_swap_score = estimate.score;
+    }
+  }
+
+  // A restructuring decompose that does not beat the best legal cell swap by
+  // the margin leaves the target to the swap.
+  for (size_t index = 0; index < evaluation.candidates.size(); ++index) {
+    const Estimate& estimate = evaluation.estimates[index];
+    if (!estimate.legal) {
+      continue;
+    }
+    MoveCandidate* candidate = evaluation.candidates[index].get();
+    if (prefer_swap_margin_sec > 0.0f && has_legal_swap
+        && estimate.score <= best_swap_score + prefer_swap_margin_sec
+        && candidate->isRestructuring()) {
+      continue;
+    }
+
     // The first candidate with the highest score wins.
     if (!evaluation.hasBestCandidate()
         || estimate.score > evaluation.best_estimate.score) {
-      evaluation.best_candidate = candidate.get();
+      evaluation.best_candidate = candidate;
       evaluation.best_estimate = estimate;
     }
   }
@@ -451,8 +492,33 @@ void ParallelEvalPolicy::recordSelection(const BatchPool& pool) const
     return;
   }
 
-  for (const size_t index : pool.selection.evaluation_indices) {
-    RepairSetupProfiler::moveSelected(pool.evaluations[index].bestCandidate());
+  const std::vector<MoveCandidate*> chosen
+      = selectCommittedBatchMoves(pool.evaluations,
+                                  pool.selection,
+                                  /*skip=*/nullptr,
+                                  /*allow_swap_fallback=*/false);
+  for (size_t pos = 0; pos < chosen.size(); ++pos) {
+    MoveCandidate* candidate = chosen[pos];
+    if (candidate == nullptr) {
+      continue;
+    }
+    RepairSetupProfiler::moveSelected(*candidate);
+    if (!RepairSetupProfiler::analysis() || !candidate->allowsSwapFallback()) {
+      continue;
+    }
+    // Salvage rollback can substitute a legal cell-swap fallback from the same
+    // TargetEvaluation after journalRestore() invalidates
+    // Target::endpoint_path. Pre-capture each fallback's observer now while STA
+    // paths are still live.
+    const TargetEvaluation& evaluation
+        = pool.evaluations[pool.selection.evaluation_indices[pos]];
+    for (size_t i = 0; i < evaluation.candidates.size(); ++i) {
+      MoveCandidate* fallback = evaluation.candidates[i].get();
+      if (fallback != candidate && evaluation.estimates[i].legal
+          && MoveCommitter::isRevertibleCellMove(fallback->type())) {
+        RepairSetupProfiler::copySelectedObserver(*fallback, *candidate);
+      }
+    }
   }
 
   const BatchSelectionStats& stats = pool.selection.stats;
@@ -483,6 +549,7 @@ void ParallelEvalPolicy::commitBatchJournal()
     committer_.commitJournal(false);
     batch_journal_open_ = false;
   }
+  batch_watches_.clear();
   tentative_moves_ = 0;
 }
 
@@ -510,31 +577,75 @@ std::optional<ParallelEvalPolicy::SwapRecord> ParallelEvalPolicy::recordSwap(
   return swap;
 }
 
+std::vector<MoveCandidate*> ParallelEvalPolicy::selectCommittedBatchMoves(
+    const std::vector<TargetEvaluation>& evaluations,
+    const BatchSelection& selection,
+    const std::unordered_set<const MoveCandidate*>* skip,
+    const bool /*allow_swap_fallback*/) const
+{
+  std::vector<MoveCandidate*> chosen(selection.evaluation_indices.size(),
+                                     nullptr);
+  for (size_t pos = 0; pos < selection.evaluation_indices.size(); ++pos) {
+    MoveCandidate& cand
+        = evaluations[selection.evaluation_indices[pos]].bestCandidate();
+    if (skip == nullptr || !skip->contains(&cand)) {
+      chosen[pos] = &cand;
+    }
+  }
+  return chosen;
+}
+
 int ParallelEvalPolicy::commitBatch(
     std::vector<TargetEvaluation>& evaluations,
     const BatchSelection& selection,
-    const std::unordered_set<const MoveCandidate*>* skip)
+    const std::unordered_set<const MoveCandidate*>* skip,
+    const bool allow_swap_fallback)
 {
   int batch_moves = 0;
+  const std::vector<MoveCandidate*> chosen = selectCommittedBatchMoves(
+      evaluations, selection, skip, allow_swap_fallback);
+
   batch_instances_.clear();
   batch_candidates_.clear();
   batch_swaps_.clear();
-  for (const size_t evaluation_index : selection.evaluation_indices) {
-    TargetEvaluation& evaluation = evaluations[evaluation_index];
-    MoveCandidate& candidate = evaluation.bestCandidate();
-    if (skip != nullptr && skip->contains(&candidate)) {
+  std::vector<std::unique_ptr<MovePostApplyWatch>> pre_watches(
+      selection.evaluation_indices.size());
+  for (size_t pos = 0; pos < selection.evaluation_indices.size(); ++pos) {
+    if (chosen[pos] != nullptr) {
+      pre_watches[pos] = chosen[pos]->beginPostApplyWatch();
+    }
+  }
+
+  for (size_t pos = 0; pos < selection.evaluation_indices.size(); ++pos) {
+    if (chosen[pos] == nullptr) {
       continue;
     }
+    MoveCandidate& candidate = *chosen[pos];
 
     const Target& target = candidate.target();
-    sta::Instance* inst = target.inst(resizer_);
-    // The name is read before the move, which may delete the instance.
+    const std::vector<sta::Instance*> victims = candidate.victimInstances();
+    sta::Instance* inst
+        = !victims.empty() ? victims.front() : target.inst(resizer_);
+    // Names are read before the move, which may delete the instances.
     InstanceRecord record{
         .inst = inst,
         .name = resizer_.dbNetwork()->staToDb(inst)->getName(),
+        .extra_victims = {},
     };
+    for (size_t v = 1; v < victims.size(); ++v) {
+      record.extra_victims.emplace_back(
+          resizer_.dbNetwork()->staToDb(victims[v])->getName());
+    }
 
     std::optional<SwapRecord> swap = recordSwap(candidate, inst);
+    // The tracker names the target pin before the move, which may delete its
+    // instance; the attempt is recorded after the commit.
+    if (committer_.moveTrackerEnabled(2)) {
+      if (const sta::Pin* endpoint_pin = target.endpointPin(resizer_)) {
+        committer_.setCurrentEndpoint(endpoint_pin);
+      }
+      committer_.trackViolator(target.driver_pin);
+    }
     const bool defer_limits
         = swap.has_value() && batch_journal_open_
           && target.sequential_timing_estimator != nullptr
@@ -554,6 +665,17 @@ int ParallelEvalPolicy::commitBatch(
       continue;
     }
 
+    if (pre_watches[pos] != nullptr) {
+      pre_watches[pos]->recordAppliedResult(result);
+      if (pre_watches[pos]->active()) {
+        batch_watches_.push_back({
+            .candidate = &candidate,
+            .watch = std::move(pre_watches[pos]),
+            .victim = record,
+        });
+      }
+    }
+
     batch_instances_.push_back(std::move(record));
     batch_candidates_.push_back(&candidate);
     if (swap.has_value() && result.move_count == 1
@@ -564,8 +686,7 @@ int ParallelEvalPolicy::commitBatch(
       batch_swaps_.push_back(std::move(*swap));
     }
 
-    committer_.trackMoveAttempt(
-        candidate, target.driver_pin, target.endpointPin(resizer_));
+    committer_.trackMoveAttempt(target.driver_pin, candidate.type());
     ++batch_moves;
     ++committed_moves_;
     ++tentative_moves_;
@@ -702,8 +823,34 @@ bool ParallelEvalPolicy::withinMaxUtilization() const
   return !resizer_.overMaxArea();
 }
 
+bool ParallelEvalPolicy::postApplyWatchesLegal() const
+{
+  for (const PostApplyWatchRecord& record : batch_watches_) {
+    if (record.watch->violated()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+ParallelEvalPolicy::PostApplyWatchVerdict
+ParallelEvalPolicy::evaluatePostApplyWatches() const
+{
+  PostApplyWatchVerdict verdict;
+  for (const PostApplyWatchRecord& record : batch_watches_) {
+    if (record.watch->violated()) {
+      verdict.violated_moves.push_back(record.victim);
+      if (record.candidate != nullptr) {
+        verdict.violated_candidates.push_back(record.candidate);
+      }
+    }
+  }
+  return verdict;
+}
+
 void ParallelEvalPolicy::undoBatch(
-    const std::vector<InstanceRecord>& speculative)
+    const std::vector<InstanceRecord>& speculative,
+    const std::vector<InstanceRecord>* blamed)
 {
   if (!batch_journal_open_) {
     return;
@@ -724,7 +871,9 @@ void ParallelEvalPolicy::undoBatch(
 
   // The same targets would win again from this state, so skip them for a
   // few batches.
-  for (sta::Instance* inst : keptInstances(db_network, batch_instances_)) {
+  const std::vector<InstanceRecord>& undone
+      = blamed != nullptr ? *blamed : batch_instances_;
+  for (sta::Instance* inst : keptInstances(db_network, undone)) {
     if (tabu_.recordUndo(inst, batch_index_)) {
       RepairSetupProfiler::event("undo_blocked_instances");
     }
@@ -746,11 +895,11 @@ void ParallelEvalPolicy::restoreBatchCheckpoint()
 
 void ParallelEvalPolicy::rollBackJournal()
 {
+  // restoreJournal() calls undoEcoAndUpdateTiming(), which recounts design
+  // area when edits are undone.
   committer_.restoreJournal();
-  // The restore leaves the undone edits in the tracked area, which later
-  // phases and the final report read through overMaxArea().
-  resizer_.recountDesignAreaAfterUndo();
   batch_journal_open_ = false;
+  batch_watches_.clear();
   committed_moves_ -= tentative_moves_;
   tentative_moves_ = 0;
 }
@@ -759,22 +908,14 @@ void ParallelEvalPolicy::clearBatchTransientState()
 {
   batch_candidates_.clear();
   batch_swaps_.clear();
+  for (PostApplyWatchRecord& record : batch_watches_) {
+    record.candidate = nullptr;
+  }
 }
 
 bool ParallelEvalPolicy::canSalvageBatch() const
 {
-  if (!batch_journal_open_ || batch_candidates_.empty()) {
-    return false;
-  }
-  // A removed buffer comes back as a new instance when the journal rolls
-  // back, so a batch with a removal is not re-committed in part.
-  if (std::ranges::any_of(batch_candidates_, [](const MoveCandidate* move) {
-        return move->type() == MoveType::kUnbuffer;
-      })) {
-    RepairSetupProfiler::event("batch_salvage_skipped_removal");
-    return false;
-  }
-  return true;
+  return batch_journal_open_ && !batch_candidates_.empty();
 }
 
 bool ParallelEvalPolicy::salvageMissedBatch(
@@ -795,12 +936,66 @@ bool ParallelEvalPolicy::salvageMissedBatch(
   RepairSetupProfiler::event("batch_salvage_attempts");
   RepairSetupProfiler::event(plan.revert_event, plan.reverts.size());
 
+  const int orig_batch_moves = batch_moves;
+  const std::vector<InstanceRecord> orig_batch_instances = batch_instances_;
+  // The records in orig_batch_instances outlive the reverts and re-commits.
+  std::unordered_map<const MoveCandidate*, const InstanceRecord*>
+      candidate_records;
+  candidate_records.reserve(batch_candidates_.size());
+  for (size_t i = 0;
+       i < batch_candidates_.size() && i < orig_batch_instances.size();
+       ++i) {
+    candidate_records.emplace(batch_candidates_[i], &orig_batch_instances[i]);
+  }
+  int current_moves = batch_moves;
+
   std::unordered_set<const MoveCandidate*> skip;
+  std::vector<const InstanceRecord*> tabued_records;
+  const sta::dbNetwork* db_network = resizer_.dbNetwork();
   const auto tabu_moves = [&](const std::vector<MoveCandidate*>& moves) {
     for (MoveCandidate* move : moves) {
       skip.insert(move);
-      tabu_.addTabu(move->target().inst(resizer_), batch_index_);
+      const auto it = candidate_records.find(move);
+      if (it != candidate_records.end()) {
+        tabued_records.push_back(it->second);
+        // Resolve by name so deleted kUnbuffer/kDecompose victims are skipped
+        // safely before rollback and restored cleanly after rollback.
+        addRecordTabu(db_network, tabu_, *it->second, batch_index_);
+      }
     }
+  };
+  const auto refresh_restored_tabu = [&] {
+    // Unbuffer and decompose moves deleted their original/sink instances before
+    // rollback; record their tabu entries once the journal restores them.
+    for (const InstanceRecord* record : tabued_records) {
+      addRecordTabu(db_network, tabu_, *record, batch_index_);
+    }
+  };
+  // Rolls the batch back, restores tabu of instances the rollback recreated,
+  // and re-commits what skip leaves in, never the kUnbuffer moves.
+  const auto recommit = [&] {
+    for (const MoveCandidate* move : batch_candidates_) {
+      if (move->type() == MoveType::kUnbuffer) {
+        skip.insert(move);
+      }
+    }
+    noteTimingUpdate();
+    rollBackJournal();
+    refresh_restored_tabu();
+    openBatchJournal();
+    current_moves
+        = commitBatch(evaluations, selection, &skip, plan.allow_swap_fallback);
+  };
+  const auto finish_failed = [&](const bool in_place_state) {
+    if (in_place_state) {
+      batch_moves = current_moves;
+    } else {
+      batch_moves = current_moves > 0 ? current_moves : orig_batch_moves;
+      if (current_moves == 0) {
+        batch_instances_ = orig_batch_instances;
+      }
+    }
+    return false;
   };
   if (plan.tabu_reverts) {
     tabu_moves(plan.reverts);
@@ -810,34 +1005,33 @@ bool ParallelEvalPolicy::salvageMissedBatch(
 
   // Revert only the planned moves and keep the others.  Cell swaps go back to
   // their old cells in place; any other move rolls the batch back and
-  // re-commits the rest.  Spared moves that still miss get a second pass.
+  // re-commits the rest while substituting swap fallbacks on skipped
+  // decompose targets.  Spared moves that still miss get a second pass.
   bool in_place = true;
   std::vector<MoveCandidate*> blocked = plan.reverts;
   for (int pass = 0; pass < 2; ++pass) {
-    if (in_place && revertInPlace(blocked, batch_moves)) {
+    if (in_place && revertInPlace(blocked, current_moves)) {
       RepairSetupProfiler::event("batch_salvage_in_place");
     } else {
       // The roll-back would also drop speculative batches kept in the same
       // journal; the caller keeps or rolls back all of them together.
       if (!plan.allow_rollback) {
         RepairSetupProfiler::event("batch_salvage_skipped_speculating");
-        return false;
+        return finish_failed(in_place);
       }
-
       // Once the batch is rolled back, later passes re-commit as well.  The
       // restore updates timing, so it counts like an undo.
       in_place = false;
-      noteTimingUpdate();
-      rollBackJournal();
-      openBatchJournal();
-      batch_moves = commitBatch(evaluations, selection, &skip);
-      if (batch_moves == 0) {
-        return false;
+      recommit();
+      if (current_moves == 0) {
+        RepairSetupProfiler::event("batch_salvage_failed");
+        return finish_failed(/*in_place_state=*/false);
       }
     }
 
     updateTiming();
     if (tryAcceptSalvagedBatch()) {
+      batch_moves = current_moves;
       return true;
     }
 
@@ -852,8 +1046,32 @@ bool ParallelEvalPolicy::salvageMissedBatch(
     plan.second_pass.clear();
   }
 
+  // If culprit reverts still missed on a batch containing remaining
+  // restructuring decompositions, try one rollback substituting cell-swap
+  // fallbacks for the restructuring decompositions (sparing 1-node remaps)
+  // before abandoning it.
+  if (plan.allow_rollback && plan.allow_swap_fallback
+      && std::ranges::any_of(batch_candidates_, [&](const MoveCandidate* move) {
+           return !skip.contains(move) && move->isRestructuring();
+         })) {
+    for (const MoveCandidate* move : batch_candidates_) {
+      if (move->isRestructuring()) {
+        skip.insert(move);
+      }
+    }
+    in_place = false;
+    recommit();
+    if (current_moves > 0) {
+      updateTiming();
+      if (tryAcceptSalvagedBatch()) {
+        batch_moves = current_moves;
+        return true;
+      }
+    }
+  }
+
   RepairSetupProfiler::event("batch_salvage_failed");
-  return false;
+  return finish_failed(in_place);
 }
 
 bool ParallelEvalPolicy::revertInPlace(const std::vector<MoveCandidate*>& moves,

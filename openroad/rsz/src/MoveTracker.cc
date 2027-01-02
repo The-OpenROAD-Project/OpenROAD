@@ -218,18 +218,20 @@ void MoveTracker::trackViolator(const sta::Pin* pin)
   // Track all visited pins for missed opportunities report
   all_visited_pins_.insert(pin);
 
-  // Track which endpoint this pin was visited on (basic info only)
+  // Snapshot pin name while the pin is live even for endpoint-free visits so
+  // deleted victims never resolve reused OpenDB ITerm addresses at report time.
   auto info_it = pin_info_.find(pin);
-  if (current_endpoint_
-      && (info_it == pin_info_.end()
-          || info_it->second.endpoint_name.empty())) {
-    pin_info_[pin] = PinInfo(sta_->network()->pathName(pin),
-                             sta_->network()->pathName(current_endpoint_),
-                             "unknown",
-                             0.0,
-                             0.0,
-                             0.0,
-                             0.0);
+  if (info_it == pin_info_.end()) {
+    const std::string ep_name
+        = current_endpoint_ != nullptr
+              ? sta_->network()->pathName(current_endpoint_)
+              : std::string();
+    pin_info_[pin] = PinInfo(
+        sta_->network()->pathName(pin), ep_name, "unknown", 0.0, 0.0, 0.0, 0.0);
+  } else if (current_endpoint_ != nullptr
+             && info_it->second.endpoint_name.empty()) {
+    info_it->second.endpoint_name
+        = sta_->network()->pathName(current_endpoint_);
   }
 }
 

@@ -221,17 +221,12 @@ void MoveCommitter::trackMoveAttempt(const sta::Pin* pin,
   trackMove(pin, move_type, TrackedMoveStateType::ATTEMPT);
 }
 
-void MoveCommitter::trackMoveAttempt(const MoveCandidate& candidate,
-                                     const sta::Pin* pin,
-                                     const sta::Pin* endpoint_pin)
+void MoveCommitter::rejectTrackedMoveAttempt(const sta::Pin* pin,
+                                             const MoveType move_type)
 {
-  if (!moveTrackerEnabled(2)) {
-    return;
+  if (moveTrackerEnabled(2)) {
+    move_tracker_->rejectPendingMove(pin, moveName(move_type));
   }
-  if (endpoint_pin != nullptr) {
-    setCurrentEndpoint(endpoint_pin);
-  }
-  trackMove(pin, candidate.type(), TrackedMoveStateType::ATTEMPT);
 }
 
 void MoveCommitter::commitTrackedMoves()
@@ -404,7 +399,7 @@ void MoveCommitter::restoreEcoJournal() const
   debugPrint(resizer_.logger(), RSZ, "journal", 1, "journal restore");
   RepairSetupProfiler::event("journal_undo_begin",
                              {.count = std::nullopt, .trace = true});
-  odb::dbDatabase::undoEco(resizer_.block());
+  resizer_.undoEcoAndUpdateTiming();
   RepairSetupProfiler::journalEnd(true);
 }
 
@@ -528,9 +523,6 @@ void MoveCommitter::restoreJournal()
   // Undo both database edits and in-memory accounting for the rejected branch
   debugPrint(
       resizer_.logger(), RSZ, "journal", 1, "journal restore starts >>>");
-  resizer_.initForJournalRestore();
-
-  const bool had_eco_changes = ecoHasPendingChanges();
   restoreEcoJournal();
   // Mirror the journal restore in the tracker so its moves are rejected,
   // whether this is an outermost or a nested restore.
@@ -559,11 +551,6 @@ void MoveCommitter::restoreJournal()
   }
   for (const MoveResult& result : top) {
     unrecordAcceptedResult(result);
-  }
-
-  if (had_eco_changes) {
-    resizer_.updateParasiticsAndTiming();
-    resizer_.invalidateVertexOrdering();
   }
 
   if (RepairSetupProfiler::analysis()) {
@@ -663,6 +650,12 @@ int MoveCommitter::pendingMoves(const MoveType type) const
 int MoveCommitter::committedMoves(const MoveType type) const
 {
   return committed_by_type_[typeIndex(type)];
+}
+
+bool MoveCommitter::hasCommittedMoves() const
+{
+  return std::ranges::any_of(committed_by_type_,
+                             [](const int count) { return count > 0; });
 }
 
 int MoveCommitter::summaryCommittedMoves(const MoveType type) const

@@ -141,11 +141,14 @@ class Opendp
   void setNegotiationDebugStart(int iterative_start);
 
   // Global padding.
+  bool havePadding() const;
   int padGlobalLeft() const;
   int padGlobalRight() const;
-  // Find instance/master/global padding value for an instance.
+  // Find instance/master/global padding value for an instance or master.
   int padLeft(odb::dbInst* inst) const;
   int padRight(odb::dbInst* inst) const;
+  int padLeft(odb::dbMaster* master) const;
+  int padRight(odb::dbMaster* master) const;
 
   void checkPlacement(bool verbose,
                       const std::string& report_file_name = "",

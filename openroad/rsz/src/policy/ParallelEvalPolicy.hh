@@ -31,6 +31,7 @@ namespace rsz {
 class MoveCandidate;
 class MoveCommitter;
 class MoveGenerator;
+class MovePostApplyWatch;
 
 // Domain-neutral base for parallel-evaluation batch optimization policies
 // (e.g., Setup, Hold, DRV, Power) operating on dbInst-backed targets.
@@ -105,6 +106,9 @@ class ParallelEvalPolicy : public OptimizationPolicy
     // False when rolling back the open journal would drop earlier speculative
     // batches kept in the same journal.
     bool allow_rollback{true};
+    // False when skipped decompose moves must be dropped outright rather than
+    // substituted with cell-swap fallbacks (e.g. bank_split salvage).
+    bool allow_swap_fallback{true};
     // Profiler event name recorded for the planned first-pass reverts.
     std::string_view revert_event{"batch_culprits"};
   };
@@ -121,6 +125,18 @@ class ParallelEvalPolicy : public OptimizationPolicy
     MoveResult result{};
     bool deferred_limit_check{false};
     bool reverted{false};
+  };
+
+  // A committed move of the current batch with an opaque post-apply boundary
+  // watch captured before the commit.
+  struct PostApplyWatchRecord
+  {
+    // Non-owning pointer into the active BatchPool; cleared when iterate()
+    // exits so speculative batches retain only the watch and victim names.
+    MoveCandidate* candidate{nullptr};
+    std::unique_ptr<MovePostApplyWatch> watch;
+    // The affected instance(s), recorded before the move deleted them.
+    InstanceRecord victim;
   };
 
   // Clears non-owning candidate/swap pointers into the local BatchPool when
@@ -156,6 +172,7 @@ class ParallelEvalPolicy : public OptimizationPolicy
 
   // Read-only accessors for base-owned batch state.
   int committedMoves() const { return committed_moves_; }
+  int tentativeMoves() const { return tentative_moves_; }
   int batchIndex() const { return batch_index_; }
   bool batchJournalOpen() const { return batch_journal_open_; }
   const std::vector<InstanceRecord>& batchInstances() const
@@ -187,19 +204,32 @@ class ParallelEvalPolicy : public OptimizationPolicy
   int commitBatch(std::vector<TargetEvaluation>& evaluations,
                   const BatchSelection& selection,
                   const std::unordered_set<const MoveCandidate*>* skip
-                  = nullptr);
+                  = nullptr,
+                  bool allow_swap_fallback = true);
   // The batch's parasitics-and-timing update, charged to the work meter.
   virtual void updateTiming();
+  // Outcome of evaluating every active post-apply watch in the open journal.
+  struct PostApplyWatchVerdict
+  {
+    std::vector<InstanceRecord> violated_moves;
+    std::vector<MoveCandidate*> violated_candidates;
+
+    bool legal() const { return violated_moves.empty(); }
+  };
+
   bool withinMaxUtilization() const;
-  // Rolls back the current batch and puts its instances, and the
-  // `speculative` instances of a failed run, on the tabu.
-  void undoBatch(const std::vector<InstanceRecord>& speculative = {});
+  bool postApplyWatchesLegal() const;
+  PostApplyWatchVerdict evaluatePostApplyWatches() const;
+  // Rolls back the current batch and puts the `blamed` instances (all the
+  // batch's instances when null), and the `speculative` instances of a failed
+  // run, on the tabu.
+  void undoBatch(const std::vector<InstanceRecord>& speculative = {},
+                 const std::vector<InstanceRecord>* blamed = nullptr);
   // Restore the last saved design before another batch is attempted.
   void restoreBatchCheckpoint();
 
   // === Salvage ==============================================================
-  // True when the current batch has an open journal, committed moves, and no
-  // buffer removal that would invalidate partial re-commit after rollback.
+  // True when the current batch has an open journal and committed moves.
   // Callers may pre-check this to skip building a SalvagePlan;
   // salvageMissedBatch() also checks it defensively.
   bool canSalvageBatch() const;
@@ -219,6 +249,14 @@ class ParallelEvalPolicy : public OptimizationPolicy
   virtual void selectBatch(BatchPool& pool, int batch_cap) = 0;
 
   // Optional customization hooks with domain-neutral defaults.
+  // Selects the candidate each position in `selection.evaluation_indices`
+  // commits (nullptr skips the position).  By default commits each position's
+  // bestCandidate() unless `skip` excludes it.
+  virtual std::vector<MoveCandidate*> selectCommittedBatchMoves(
+      const std::vector<TargetEvaluation>& evaluations,
+      const BatchSelection& selection,
+      const std::unordered_set<const MoveCandidate*>* skip,
+      bool allow_swap_fallback) const;
   virtual void onChunksEvaluated(BatchPool& pool,
                                  const BatchScope& scope,
                                  size_t next_endpoint)
@@ -236,6 +274,9 @@ class ParallelEvalPolicy : public OptimizationPolicy
   // Non-null static string literal enables permissive admission of
   // tail_admissible rejected estimates and supplies their profiler reason.
   virtual const char* permissiveEstimateReason() const { return nullptr; }
+  // Score margin (seconds) by which a restructuring decompose must beat the
+  // target's best legal cell swap to win; 0 disables the preference.
+  virtual float preferCellSwapMarginSec() const { return 0.0f; }
   // Judges the post-salvage state after updateTiming(); commits the checkpoint
   // and returns true if the salvaged batch is accepted.  Must be overridden by
   // subclasses that call salvageMissedBatch().
@@ -271,10 +312,12 @@ class ParallelEvalPolicy : public OptimizationPolicy
   void estimateTargets(std::vector<TargetEvaluation>& evaluations);
   // Non-null permissive_reason keeps tail_admissible estimator-rejected
   // candidates so the batch STA can judge them.  policy_config holds the move
-  // weights.
+  // weights; prefer_swap_margin_sec requires restructuring decompositions to
+  // clear the target's best legal cell swap by that margin.
   static void estimateTarget(TargetEvaluation& evaluation,
                              const char* permissive_reason,
-                             const OptimizationPolicyConfig& policy_config);
+                             const OptimizationPolicyConfig& policy_config,
+                             float prefer_swap_margin_sec);
   // The profiler records of the batch evaluateTargets() selected.
   void recordSelection(const BatchPool& pool) const;
 
@@ -309,6 +352,9 @@ class ParallelEvalPolicy : public OptimizationPolicy
   std::vector<InstanceRecord> batch_instances_;
   std::vector<MoveCandidate*> batch_candidates_;
   std::vector<SwapRecord> batch_swaps_;
+  // Pre-commit post-apply boundary watches for uncommitted moves in the open
+  // batch journal.
+  std::vector<PostApplyWatchRecord> batch_watches_;
 
   WorkMeter work_;
   MissTabu tabu_;

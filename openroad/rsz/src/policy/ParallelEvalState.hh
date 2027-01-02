@@ -24,17 +24,20 @@ namespace rsz {
 // decisions only; the policy owns the journal, the STA and the generators.
 
 // An instance and its OpenDB name, read while the instance exists.  A journal
-// rollback deletes the instances the journal created, and OpenDB gives the
-// address of a deleted instance to the next instance it creates or restores,
-// so the name tells whether the instance at the address is the same one.
+// rollback deletes instances the journal created and recreates instances it
+// deleted (possibly at a different dbInst* address), so name lookup resolves
+// the live instance after rollback without dereferencing pre-rollback pointers.
 struct InstanceRecord
 {
   sta::Instance* inst{nullptr};
   std::string name;
+  // Names of additional victims modified or removed by a multi-instance move.
+  std::vector<std::string> extra_victims;
 };
 
-// The instances of `records` that are still there after a rollback.  The
-// recorded addresses are compared, never dereferenced.
+// The live instances of `records` that exist after a rollback, resolved by
+// name so recreated victims are kept even if OpenDB restores them at a new
+// address.
 std::vector<sta::Instance*> keptInstances(
     const sta::dbNetwork* network,
     const std::vector<InstanceRecord>& records);
@@ -176,6 +179,7 @@ class WnsTail
   int batches() const { return batches_; }
   double workStart() const { return work_start_; }
   double workBudget() const { return budget_work_; }
+  void scaleWorkBudget(double scale) { budget_work_ *= scale; }
   // Buffer removal runs only in the single-move batches of a stalled greedy
   // stage.  A salvage cannot undo a removal alone: a cell swap goes back with
   // replaceCell(), but the removed buffer and net come back only through the

@@ -123,6 +123,7 @@ TEST_F(TestScanChain, CreateScanChain)
   EXPECT_EQ(scan_chains2.size(), 1);
 
   dbScanChain* scan_chain2 = *scan_chains2.begin();
+  EXPECT_EQ(std::get<dbBTerm*>(scan_chain2->getScanEnable()), nullptr);
 
   odb::dbSet<dbScanPartition> scan_partition2
       = scan_chain2->getScanPartitions();
@@ -134,6 +135,7 @@ TEST_F(TestScanChain, CreateScanChain)
 
   odb::dbSet<dbScanInst> scan_insts2 = scan_lists2.begin()->getScanInsts();
   EXPECT_EQ(scan_insts2.size(), 1);
+  EXPECT_EQ(std::get<dbBTerm*>(scan_insts2.begin()->getScanEnable()), nullptr);
 }
 
 TEST_F(TestScanChain, CreateScanChainWithPartition)

@@ -163,8 +163,10 @@ class ResizerTestPeer
       float wns_gain)
   {
     policy.batch_candidates_ = moves;
-    const SetupParallelEvalPolicy::SalvagePlan plan = policy.planSalvage(
-        policy.checkpoint_wns_, policy.checkpoint_wns_ + wns_gain);
+    const SetupParallelEvalPolicy::SalvagePlan plan
+        = policy.planSalvage(policy.checkpoint_wns_,
+                             policy.checkpoint_wns_ + wns_gain,
+                             policy.evaluatePostApplyWatches());
     return {plan.revert_event == "batch_salvage_bank_split", plan.reverts};
   }
   // Rebuilds the moves as SizeUpMt and VtSwapMt: a one-VT library leaves the
@@ -212,11 +214,60 @@ class ResizerTestPeer
     return policy.finishAtMaxArea();
   }
   static void undoBatch(SetupParallelEvalPolicy& policy) { policy.undoBatch(); }
+  using BatchPool = ParallelEvalPolicy::BatchPool;
+  using SalvagePlan = ParallelEvalPolicy::SalvagePlan;
+  static void recordSelection(const SetupParallelEvalPolicy& policy,
+                              const BatchPool& pool)
+  {
+    policy.recordSelection(pool);
+  }
   static int commitBatch(SetupParallelEvalPolicy& policy,
                          std::vector<TargetEvaluation>& evaluations,
-                         const BatchSelection& selection)
+                         const BatchSelection& selection,
+                         const std::unordered_set<const MoveCandidate*>* skip
+                         = nullptr,
+                         const bool allow_swap_fallback = true)
   {
-    return policy.commitBatch(evaluations, selection, nullptr);
+    return policy.commitBatch(
+        evaluations, selection, skip, allow_swap_fallback);
+  }
+  static std::vector<MoveCandidate*> selectCommittedBatchMoves(
+      const SetupParallelEvalPolicy& policy,
+      const std::vector<TargetEvaluation>& evaluations,
+      const BatchSelection& selection,
+      const std::unordered_set<const MoveCandidate*>* skip,
+      const bool allow_swap_fallback = true)
+  {
+    return policy.selectCommittedBatchMoves(
+        evaluations, selection, skip, allow_swap_fallback);
+  }
+  static bool salvageMissedBatch(SetupParallelEvalPolicy& policy,
+                                 std::vector<TargetEvaluation>& evaluations,
+                                 const BatchSelection& selection,
+                                 SalvagePlan plan,
+                                 int& batch_moves)
+  {
+    return policy.salvageMissedBatch(
+        evaluations, selection, std::move(plan), batch_moves);
+  }
+  static void setDecomposeBatchCap(SetupParallelEvalPolicy& policy,
+                                   const float batch_pct,
+                                   const int batch_cap)
+  {
+    policy.regime_.batch_pct = batch_pct;
+    policy.regime_.batch_cap = batch_cap;
+  }
+  static int wnsReservePct(const SetupParallelEvalPolicy& policy)
+  {
+    return policy.policy_config_.parallel_eval.selector.wns_reserve_pct;
+  }
+  static size_t initialFep(const SetupParallelEvalPolicy& policy)
+  {
+    return policy.initial_fep_;
+  }
+  static int tentativeMoves(const SetupParallelEvalPolicy& policy)
+  {
+    return policy.tentativeMoves();
   }
   // Reverts moves of the committed batch in place, as a salvage does.
   static bool revertInPlace(SetupParallelEvalPolicy& policy,

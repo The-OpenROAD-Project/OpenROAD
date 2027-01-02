@@ -24,12 +24,15 @@ class Padding
   void setPadding(odb::dbMaster* master, GridX left, GridX right);
   bool havePadding() const;
 
-  // Find instance/master/global padding value for an instance.
+  // Find instance/master/global padding value for an instance or master.
   GridX padLeft(odb::dbInst* inst) const;
   GridX padLeft(const Node* cell) const;
+  GridX padLeft(odb::dbMaster* master) const;
   GridX padRight(odb::dbInst* inst) const;
   GridX padRight(const Node* cell) const;
+  GridX padRight(odb::dbMaster* master) const;
   bool isPaddedType(odb::dbInst* inst) const;
+  bool isPaddedType(odb::dbMaster* master) const;
   DbuX paddedWidth(const Node* cell) const;
 
  private:

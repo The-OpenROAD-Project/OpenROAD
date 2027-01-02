@@ -1915,6 +1915,15 @@ void EstimateParasitics::eraseParasitics(const sta::Net* net)
   // deleteParasiticNetwork() and not deleteParasitics(): the latter resolves
   // drivers(net), which by now has no driver and would cache an empty entry
   // keyed on a dbNet about to be freed.
+  deleteParasiticNetworkAllScenes(net);
+  parasitics_invalid_.erase(net);
+  observer_estimated_nets_.erase(net);
+  deferred_ideal_clock_nets_.erase(net);
+  deferred_grt_nets_.erase(net);
+}
+
+void EstimateParasitics::deleteParasiticNetworkAllScenes(const sta::Net* net)
+{
   for (Scene* scene : scenes_) {
     for (const sta::MinMax* mm : sta::MinMax::range()) {
       Parasitics* parasitics = scene->parasitics(mm);
@@ -1923,10 +1932,19 @@ void EstimateParasitics::eraseParasitics(const sta::Net* net)
       }
     }
   }
-  parasitics_invalid_.erase(net);
-  observer_estimated_nets_.erase(net);
-  deferred_ideal_clock_nets_.erase(net);
-  deferred_grt_nets_.erase(net);
+}
+
+void EstimateParasitics::deleteParasiticNetwork(const odb::dbNet* net)
+{
+  if (!haveEstimatedParasitics() || spef_read_
+      || net->getSigType().isSupply()) {
+    return;
+  }
+  // Disconnecting a driver pin leaves the existing ParasiticNetwork keyed on
+  // sta::Net* without a node for a replacement driver.  Delete it in O(1) here
+  // so incremental routing or STA (such as PrimaDelayCalc) never simulates a
+  // driverless network before the net is re-estimated.
+  deleteParasiticNetworkAllScenes(db_network_->dbToSta(net));
 }
 
 static void connectedPins(const sta::Net* net,

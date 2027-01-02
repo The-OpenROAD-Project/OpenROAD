@@ -1391,6 +1391,157 @@ TEST_F(TestEstimateParasitics, DeferredGrtGuardDefersRoutesUntilExit)
   EXPECT_TRUE(hasPi(split_sta_net));
 }
 
+// Verifies that replacing an existing net's driver instance under global-route
+// parasitics clears its driverless ParasiticNetwork before incremental routing
+// queries STA (e.g. PrimaDelayCalc) and rebuilds the network on both forward
+// driver replacement and undoEco rollback.
+TEST_F(TestEstimateParasitics,
+       GlobalRouteDriverReplacementRebuildsParasiticNetworkUnderPrima)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbTech* tech = block_->getTech();
+  const int dbu = tech->getDbUnitsPerMicron();
+  const int die_w = 60 * dbu;
+  const int die_h = 60 * dbu;
+  block_->setDieArea(odb::Rect(0, 0, die_w, die_h));
+
+  auto placeInst = [&](const char* name, int x_um, int y_um) {
+    odb::dbInst* inst = block_->findInst(name);
+    ASSERT_NE(inst, nullptr);
+    inst->setLocation(x_um * dbu, y_um * dbu);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placeInst("reg0", 5, 5);
+  placeInst("reg1", 45, 45);
+  placeInst("scan_reg", 45, 5);
+
+  odb::dbTechLayer* m1 = tech->findRoutingLayer(1);
+  ASSERT_NE(m1, nullptr);
+  auto placePort = [&](const char* name, int x_um, int y_um) {
+    odb::dbBTerm* bterm = block_->findBTerm(name);
+    ASSERT_NE(bterm, nullptr);
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(
+        bpin, m1, x_um * dbu, y_um * dbu, x_um * dbu + 200, y_um * dbu + 200);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  };
+  placePort("d", 5, 45);
+  placePort("q0", 50, 5);
+  placePort("q1", 50, 45);
+  placePort("qs", 50, 25);
+  placePort("clk", 25, 5);
+  placePort("scan_clk", 25, 45);
+
+  sta::Scene* scene = sta_->scenes().front();
+  for (int l = 1; l <= 6; ++l) {
+    odb::dbTechLayer* layer = tech->findRoutingLayer(l);
+    ASSERT_NE(layer, nullptr);
+    const int pitch = std::max(layer->getPitch(), 280);
+    odb::dbTrackGrid* grid = odb::dbTrackGrid::create(block_, layer);
+    grid->addGridPatternX(pitch / 2, die_w / pitch, pitch);
+    grid->addGridPatternY(pitch / 2, die_h / pitch, pitch);
+    ep_.setLayerRC(layer, scene, 1.0e7, 1.0e-10);
+    if (odb::dbTechLayer* cut = layer->getUpperLayer()) {
+      ep_.setLayerRC(cut, scene, 1.0, 0.0);
+    }
+  }
+
+  sta_->setArcDelayCalc("prima");
+  grt_.setResistanceAware(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(6);
+  grt_.globalRoute(/*save_guides=*/true);
+  ep_.estimateParasitics(ParasiticsSrc::kGlobalRouting);
+  sta_->updateTiming(true);
+
+  odb::dbNet* q0_db_net = block_->findNet("q0");
+  ASSERT_NE(q0_db_net, nullptr);
+  sta::Net* q0_sta_net = db_network_->dbToSta(q0_db_net);
+  ASSERT_NE(q0_sta_net, nullptr);
+  odb::dbInst* reg0_db = block_->findInst("reg0");
+  ASSERT_NE(reg0_db, nullptr);
+  sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  ASSERT_NE(par, nullptr);
+
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    odb::dbDatabase::beginEco(block_);
+
+    // Replace reg0/Q on existing net q0 with a new placed buffer driving q0.
+    // Disconnecting the driver immediately clears its stale ParasiticNetwork.
+    odb::dbITerm* reg0_q = reg0_db->findITerm("Q");
+    ASSERT_NE(reg0_q, nullptr);
+    const sta::Parasitic* initial_pnet = par->findParasiticNetwork(q0_sta_net);
+    ASSERT_NE(initial_pnet, nullptr);
+    ASSERT_FALSE(par->nodes(initial_pnet).empty());
+    sta::Instance* orig_sta = db_network_->dbToSta(reg0_db);
+    sta_->disconnectPin(db_network_->dbToSta(reg0_q));
+    EXPECT_TRUE(par->nodes(par->findParasiticNetwork(q0_sta_net)).empty());
+
+    sta::LibertyCell* buf_cell = db_network_->findLibertyCell("BUF_X1");
+    ASSERT_NE(buf_cell, nullptr);
+    odb::dbNet* mid_db_net = odb::dbNet::create(block_, "q0_pre_drv");
+    sta::Net* mid_sta_net = db_network_->dbToSta(mid_db_net);
+    sta::Instance* buf_sta = sta_->makeInstance(
+        "q0_new_drv", buf_cell, db_network_->topInstance());
+    odb::dbInst* buf_db = db_network_->staToDb(buf_sta);
+    buf_db->setLocation(15 * dbu, 5 * dbu);
+    buf_db->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    sta_->connectPin(orig_sta,
+                     db_network_->libertyCell(orig_sta)->findLibertyPort("Q"),
+                     mid_sta_net);
+    sta_->connectPin(buf_sta, buf_cell->findLibertyPort("A"), mid_sta_net);
+    sta_->connectPin(buf_sta, buf_cell->findLibertyPort("Z"), q0_sta_net);
+
+    // Calling ensureWireParasitic while iterating network_->drivers(net) must
+    // neither invalidate the returned PinSet* nor crash PrimaDelayCalc.
+    const sta::PinSet* live_drivers = db_network_->drivers(q0_sta_net);
+    ASSERT_NE(live_drivers, nullptr);
+    for (const sta::Pin* driver_pin : *live_drivers) {
+      ep_.ensureWireParasitic(driver_pin, q0_sta_net);
+    }
+
+    ep_.updateParasitics();
+    sta_->updateTiming(true);
+
+    const sta::Pin* new_drvr
+        = db_network_->findPin(buf_sta, buf_cell->findLibertyPort("Z"));
+    const sta::Parasitic* rebuilt_pnet = par->findParasiticNetwork(q0_sta_net);
+    ASSERT_NE(rebuilt_pnet, nullptr);
+    EXPECT_NE(par->findParasiticNode(rebuilt_pnet, new_drvr), nullptr);
+
+    odb::dbDatabase::undoEco(block_);
+    EXPECT_TRUE(par->nodes(par->findParasiticNetwork(q0_sta_net)).empty());
+    ep_.updateParasitics();
+    sta_->updateTiming(true);
+
+    sta::Pin* restored_drvr
+        = db_network_->dbToSta(block_->findInst("reg0")->findITerm("Q"));
+    const sta::Parasitic* restored_pnet = par->findParasiticNetwork(q0_sta_net);
+    ASSERT_NE(restored_pnet, nullptr);
+    EXPECT_NE(par->findParasiticNode(restored_pnet, restored_drvr), nullptr);
+
+    // Disconnecting a load pin keeps the net's ParasiticNetwork intact.
+    odb::dbNet* d_db_net = block_->findNet("d");
+    ASSERT_NE(d_db_net, nullptr);
+    sta::Net* d_sta_net = db_network_->dbToSta(d_db_net);
+    ASSERT_NE(par->findParasiticNetwork(d_sta_net), nullptr);
+    ASSERT_FALSE(par->nodes(par->findParasiticNetwork(d_sta_net)).empty());
+    odb::dbITerm* reg0_d = block_->findInst("reg0")->findITerm("D");
+    ASSERT_NE(reg0_d, nullptr);
+    sta_->disconnectPin(db_network_->dbToSta(reg0_d));
+    EXPECT_FALSE(par->nodes(par->findParasiticNetwork(d_sta_net)).empty());
+  }
+
+  // Disconnecting a driver pin after read_spef leaves SPEF parasitics intact.
+  sta::Pin* restored_drvr
+      = db_network_->dbToSta(block_->findInst("reg0")->findITerm("Q"));
+  ep_.spefRead();
+  sta_->disconnectPin(restored_drvr);
+  EXPECT_FALSE(par->nodes(par->findParasiticNetwork(q0_sta_net)).empty());
+}
+
 TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsGlobalRouting)
 {
   readVerilogAndSetup("TestEstimateParasitics.v");

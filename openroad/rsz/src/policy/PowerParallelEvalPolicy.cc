@@ -894,6 +894,7 @@ PowerParallelEvalPolicy::collectBrokenPathMoves(const TimingContract& now,
 
 std::vector<MoveCandidate*> PowerParallelEvalPolicy::findBatchCulprits(
     const sta::Slack pre_batch_wns,
+    const PostApplyWatchVerdict& /*watch_verdict*/,
     std::vector<MoveCandidate*>& spared)
 {
   const TimingContract now = measureContract();
