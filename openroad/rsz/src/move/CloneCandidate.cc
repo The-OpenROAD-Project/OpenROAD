@@ -104,6 +104,7 @@ bool CloneCandidate::connectCloneOutput()
   out_net_ = resizer_.dbNetwork()->makeNet(parent_);
   resizer_.sta()->connectPin(clone_inst_, clone_output_port, out_net_);
   clone_output_iterm_ = resizer_.dbNetwork()->flatPin(clone_output_pin_);
+  resizer_.sta()->copyUserActivity(drvr_pin_, clone_output_pin_);
   return true;
 }
 

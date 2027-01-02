@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "MoveCandidate.hh"
@@ -19,6 +20,7 @@
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
+#include "sta/PowerClass.hh"
 #include "utl/Logger.h"
 
 namespace rsz {
@@ -161,6 +163,9 @@ MoveResult BufferToInvertersCandidate::apply()
   // placement status, legalizes the cell position, and increments the design
   // area; dbNetwork::makeNet handles net-name uniquification.
 
+  const std::optional<sta::PwrActivity> buffer_out_activity
+      = sta->userActivity(buffer_out_pin);
+
   sta->disconnectPin(buffer_in_pin);
   sta->disconnectPin(buffer_out_pin);
   sta->deleteInstance(buffer_);
@@ -191,6 +196,11 @@ MoveResult BufferToInvertersCandidate::apply()
   sta->connectPin(inv1, inv_out_port, mid_net);
   sta->connectPin(inv2, inv_in_port, mid_net);
   sta->connectPin(inv2, inv_out_port, output_net);
+  if (buffer_out_activity.has_value()) {
+    if (sta::Pin* inv2_out_pin = db_network->findPin(inv2, inv_out_port)) {
+      sta->setUserActivity(inv2_out_pin, *buffer_out_activity);
+    }
+  }
 
   // Re-attach hierarchical (mod) nets on the endpoints so write_verilog and
   // hierarchical STA see the same connectivity the original buffer had.

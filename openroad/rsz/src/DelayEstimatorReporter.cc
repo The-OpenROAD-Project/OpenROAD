@@ -288,6 +288,7 @@ DelayEstimatorReporter::EcoJournalScope::EcoJournalScope(
     : reporter_(reporter)
 {
   odb::dbDatabase::beginEco(reporter_.block_);
+  reporter_.sta_->beginActivityJournal();
 }
 
 DelayEstimatorReporter::EcoJournalScope::~EcoJournalScope()
@@ -295,6 +296,7 @@ DelayEstimatorReporter::EcoJournalScope::~EcoJournalScope()
   try {
     reporter_.resizer_.initForJournalRestore();
     odb::dbDatabase::undoEco(reporter_.block_);
+    reporter_.sta_->restoreActivityJournal();
     reporter_.resizer_.updateParasiticsAndTiming();
   } catch (...) {
     // Destructors must not throw during diagnostic ECO cleanup, but the trial

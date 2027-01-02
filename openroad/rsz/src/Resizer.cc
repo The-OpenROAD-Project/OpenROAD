@@ -3234,6 +3234,32 @@ odb::dbModNet* mergeBufferModNets(odb::dbModNet* survivor_modnet,
   return survivor_modnet;
 }
 
+// The driver of net if it has exactly one. dbNetwork::drivers() returns only
+// the first driver it finds, so it cannot tell.
+sta::Pin* singleDriver(const sta::dbNetwork* db_network, odb::dbNet* net)
+{
+  odb::dbObject* drvr = nullptr;
+  for (odb::dbBTerm* bterm : net->getBTerms()) {
+    if (bterm->getIoType() == odb::dbIoType::INPUT
+        || bterm->getIoType() == odb::dbIoType::INOUT) {
+      if (drvr != nullptr) {
+        return nullptr;
+      }
+      drvr = bterm;
+    }
+  }
+  for (odb::dbITerm* iterm : net->getITerms()) {
+    if (iterm->getIoType() == odb::dbIoType::OUTPUT
+        || iterm->getIoType() == odb::dbIoType::INOUT) {
+      if (drvr != nullptr) {
+        return nullptr;
+      }
+      drvr = iterm;
+    }
+  }
+  return drvr != nullptr ? db_network->dbToSta(drvr) : nullptr;
+}
+
 }  // namespace
 
 bool Resizer::removeBuffer(sta::Instance* buffer,
@@ -3317,6 +3343,15 @@ bool Resizer::removeBuffer(sta::Instance* buffer,
   std::optional<BufferRemovalProtection> protection;
   if (!honor_dont_touch_fixed) {
     protection.emplace(db_inst, db_survivor, db_removed);
+  }
+
+  // Preserve any user/SAIF/VCD activity annotated on the removed buffer's
+  // output pin by transferring it to the input net's driver if unannotated.
+  // An inverter (repairClkInverters) has the opposite duty, so skip it.
+  if (lib_cell->isBuffer() && sta_->userActivity(output_pin).has_value()) {
+    if (sta::Pin* in_drvr = singleDriver(db_network_, input_db_net)) {
+      sta_->copyUserActivity(output_pin, in_drvr, /*overwrite=*/false);
+    }
   }
 
   sta_->disconnectPin(input_pin);
@@ -5720,8 +5755,10 @@ void Resizer::cloneClkInverter(sta::Instance* inv)
           kDefaultNetBaseName,
           odb::dbNameUniquifyType::ALWAYS_WITH_UNDERSCORE);
       journalMakeBuffer(clone);
-      odb::dbNet* clone_out_net_db
-          = db_network_->flatNet(network_->findPin(clone, out_port));
+      sta::Pin* clone_out_pin = network_->findPin(clone, out_port);
+      // Each clone drives the signal the inverter drove.
+      sta_->copyUserActivity(out_pin, clone_out_pin);
+      odb::dbNet* clone_out_net_db = db_network_->flatNet(clone_out_pin);
       clone_out_net_db->setSigType(in_net_db->getSigType());
     }
 
@@ -7021,6 +7058,7 @@ void Resizer::journalBegin()
   const ProfileScope scope("journal");
   debugPrint(logger_, RSZ, "journal", 1, "journal begin");
   odb::dbDatabase::beginEco(block_);
+  sta_->beginActivityJournal();
   RepairSetupProfiler::journalBegin();
 }
 
@@ -7032,6 +7070,7 @@ void Resizer::journalEnd()
     updateIncrementalTiming(estimate_parasitics_, sta_);
   }
   odb::dbDatabase::commitEco(block_);
+  sta_->commitActivityJournal();
   RepairSetupProfiler::journalEnd(false);
 }
 
@@ -7059,6 +7098,7 @@ void Resizer::journalRestore()
     RepairSetupProfiler::event("journal_undo_begin",
                                {.count = std::nullopt, .trace = true});
     odb::dbDatabase::undoEco(block_);
+    sta_->restoreActivityJournal();
     RepairSetupProfiler::journalEnd(true);
     debugPrint(logger_,
                RSZ,
@@ -7072,6 +7112,7 @@ void Resizer::journalRestore()
   RepairSetupProfiler::event("journal_undo_begin",
                              {.count = std::nullopt, .trace = true});
   odb::dbDatabase::undoEco(block_);
+  sta_->restoreActivityJournal();
   RepairSetupProfiler::journalEnd(true);
   updateIncrementalTiming(estimate_parasitics_, sta_);
 
@@ -7908,6 +7949,8 @@ bool Resizer::swapPins(sta::Instance* inst,
   sta_->disconnectPin(found_pin2);
   db_network_->connectPin(
       found_pin2, (sta::Net*) flat_net_pin1, (sta::Net*) mod_net_pin1, false);
+  // Swap any remaining explicit pin-level user activity to follow its signal.
+  sta_->swapUserActivity(found_pin1, found_pin2);
 
   if (!journal) {
     odb::dbDatabase::commitEco(block_);
