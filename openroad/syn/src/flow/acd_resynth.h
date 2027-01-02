@@ -87,6 +87,16 @@ class Resynthesis : public sta::dbStaState
   const sta::Pin* siblingOutput(odb::dbITerm* driver);
   bool isMultiOutput(const sta::Pin* pin);
 
+  // Is `pin` read by a two-output gate that has one output in the cone?  Such
+  // a gate stays behind for its other output, and goes on reading `pin`.
+  bool readByStayingGate(const ConePins& drivers_in_cone, const sta::Pin* pin);
+
+  // Does part of the fanout of `pin`, a driver in the cone, stay outside the
+  // cut?  Then `pin` is an output of the cut.
+  bool escapesCut(const ConePins& drivers_in_cone,
+                  const std::unordered_map<const sta::Pin*, int>& cut_users,
+                  const sta::Pin* pin);
+
   // Is `pin` expanded into the cone with its whole fanout inside the mffc?
   bool containedInMffc(
       const ConePins& drivers_in_cone,
@@ -153,6 +163,12 @@ class Resynthesis : public sta::dbStaState
   // Render `net` onto a single line for debug output.
   std::string formatGateNetwork(const GateNetwork& net,
                                 const std::vector<const sta::Pin*>& leaves);
+
+  // The outputs of the gates of `cone` that are not nodes of `net`.  A gate
+  // with one stays when the cone is replaced.
+  std::unordered_set<const sta::Pin*> keptOutputs(
+      const std::vector<odb::dbInst*>& cone,
+      const GateNetwork& net);
 
   void evaluateCut(const std::vector<const sta::Pin*>& roots,
                    const std::vector<const sta::Pin*>& leaves,
