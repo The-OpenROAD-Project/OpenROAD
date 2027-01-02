@@ -28,8 +28,10 @@ class SetupLastGaspPolicy : public SetupLegacyBase
     int max_end_count{0};
     int num_viols{0};
     int opto_iteration{0};
+    int progress_iteration{0};
     float initial_tns{0.0f};
     float prev_tns{0.0f};
+    float progress_tns{0.0f};
     float fix_rate_threshold{0.0f};
     sta::Slack prev_worst_slack{0.0};
     bool prev_termination{false};
@@ -41,7 +43,7 @@ class SetupLastGaspPolicy : public SetupLegacyBase
                                 ViolatingEnds& violating_ends);
   void runLastGaspLoop(const ViolatingEnds& violating_ends,
                        LastGaspState& last_gasp_state);
-  bool beginLastGaspEndpoint(
+  EndpointBeginResult beginLastGaspEndpoint(
       const std::pair<sta::Vertex*, sta::Slack>& end_original_slack,
       LastGaspState& last_gasp_state,
       EndpointRepairState& endpoint_state);

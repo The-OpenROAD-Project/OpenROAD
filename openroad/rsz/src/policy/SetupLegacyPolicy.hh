@@ -29,6 +29,7 @@ class SetupLegacyPolicy : public SetupLegacyBase
     int max_end_count{0};
     int num_viols{0};
     int opto_iteration{0};
+    int progress_iteration{0};
     float initial_tns{0.0f};
     float prev_tns{0.0f};
     float fix_rate_threshold{0.0f};
@@ -41,7 +42,7 @@ class SetupLegacyPolicy : public SetupLegacyBase
                             ViolatingEnds& violating_ends);
   void runMainRepairLoop(const ViolatingEnds& violating_ends,
                          MainRepairState& main_state);
-  virtual bool beginEndpointRepair(
+  virtual EndpointBeginResult beginEndpointRepair(
       const std::pair<sta::Vertex*, sta::Slack>& end_original_slack,
       MainRepairState& main_state,
       EndpointRepairState& endpoint_state);

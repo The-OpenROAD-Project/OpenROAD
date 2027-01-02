@@ -162,6 +162,25 @@ TEST_F(SetupPhasesTest, LastGaspImprovesWhatWnsLeaves)
   EXPECT_GT(tns(), tns_before_);
 }
 
+TEST_F(SetupPhasesTest, LastGaspRepairsPositiveMarginBandAtZeroTns)
+{
+  loadBufferChain(/*period=*/10.0);
+  const float wns_before = wns();
+  const float r2_before = slack("r2/D");
+  ASSERT_GT(wns_before, 0.0f);
+  ASSERT_FLOAT_EQ(tns(), 0.0f);
+  const LogicSignature before = logicSignature();
+  const float margin = wns_before + userTime(0.05);
+  EXPECT_TRUE(repairSetup({.phases = "LAST_GASP",
+                           .setup_margin = margin,
+                           .max_passes = 10,
+                           .verbose = true}));
+  EXPECT_GT(slack("r2/D"), r2_before);
+  EXPECT_GT(wns(), wns_before);
+  EXPECT_EQ(logicSignature(), before);
+  EXPECT_FLOAT_EQ(tns(), 0.0f);
+}
+
 TEST_F(SetupPhasesTest, PhasesRunInSequence)
 {
   loadSmallLogic();
