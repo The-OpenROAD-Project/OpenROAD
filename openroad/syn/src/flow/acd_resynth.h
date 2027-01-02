@@ -87,6 +87,16 @@ class Resynthesis : public sta::dbStaState
   const sta::Pin* siblingOutput(odb::dbITerm* driver);
   bool isMultiOutput(const sta::Pin* pin);
 
+  // Is `pin` read by a two-output gate that has one output in the cone?  Such
+  // a gate stays behind for its other output, and goes on reading `pin`.
+  bool readByStayingGate(const ConePins& drivers_in_cone, const sta::Pin* pin);
+
+  // Does part of the fanout of `pin`, a driver in the cone, stay outside the
+  // cut?  Then `pin` is an output of the cut.
+  bool escapesCut(const ConePins& drivers_in_cone,
+                  const std::unordered_map<const sta::Pin*, int>& cut_users,
+                  const sta::Pin* pin);
+
   // Is `pin` expanded into the cone with its whole fanout inside the mffc?
   bool containedInMffc(
       const ConePins& drivers_in_cone,

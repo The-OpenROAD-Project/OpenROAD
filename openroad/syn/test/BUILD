@@ -162,7 +162,10 @@ cc_test(
 cc_test(
     name = "acd_resynth_test",
     srcs = ["acd_resynth_test.cc"],
-    data = ["gcd.v"],
+    data = [
+        "acd_resynth_half_adder.v",
+        "gcd.v",
+    ],
     deps = [
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",

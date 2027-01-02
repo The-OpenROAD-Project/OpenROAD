@@ -151,5 +151,26 @@ TEST_F(AcdResynth, EveryNetWithLoadsKeepsOneDriver)
   expectOneDriverOnEachLoadedNet();
 }
 
+// Two gates and the carry output of a half adder are replaced.  The half
+// adder stays for its sum output and goes on reading the second gate, whose
+// net is taken over by a new gate.
+TEST_F(AcdResynth, AGateReadByATwoOutputGateThatStaysKeepsItsNetDriven)
+{
+  readDesign("acd_resynth_half_adder.v",
+             "acd_resynth_half_adder",
+             /*hierarchy=*/false,
+             /*clock_period=*/0.15);
+  resynthesize();
+
+  EXPECT_EQ(block_->findInst("u1"), nullptr);
+  EXPECT_EQ(block_->findInst("u2"), nullptr);
+  odb::dbInst* half_adder = block_->findInst("g");
+  ASSERT_NE(half_adder, nullptr);
+  const odb::dbNet* read_net = half_adder->findITerm("A")->getNet();
+  ASSERT_NE(read_net, nullptr);
+  EXPECT_NE(read_net->getFirstOutput(), nullptr);
+  expectOneDriverOnEachLoadedNet();
+}
+
 }  // namespace
 }  // namespace syn
