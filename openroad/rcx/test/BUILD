@@ -20,6 +20,7 @@ COMPULSORY_TESTS = [
     "net_name_consistency",
     "coordinates",
     "no_merging",
+    "no_merging_v2",
     "colinear_vertices_inside_bpin",
     "perpendicular_route_touching_bterm",
     "perpendicular_route_touching_iterm",
