@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2019-2025, The OpenROAD Authors
+// Copyright (c) 2019-2026, The OpenROAD Authors
 
 #include "LatencyBalancer.h"
 
@@ -41,6 +41,7 @@
 #include "sta/PathEnd.hh"
 #include "sta/PathExpanded.hh"
 #include "sta/Sdc.hh"
+#include "sta/SearchPred.hh"
 #include "sta/TimingArc.hh"
 #include "sta/TimingModel.hh"
 #include "utl/Logger.h"
@@ -211,9 +212,8 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
     rootSrcName = rootOutputITerm->getInst()->getName();
   }
   int builderSrcId = graph_.size();
-  GraphNode builderSrcNode
-      = GraphNode(builderSrcId, std::move(rootSrcName), rootOutputITerm);
-  graph_.push_back(std::move(builderSrcNode));
+  graph_.emplace_back(
+      builderSrcId, std::move(rootSrcName), rootOutputITerm, rootOutputITerm);
 
   std::unordered_set<odb::dbNet*> activeNets;
   // A kExitMarker entry marks the post-order exit of an active ancestor net.
@@ -229,16 +229,13 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
       continue;
     }
 
-    odb::dbNet* driverNet;
-    if (driverId != builderSrcId && graph_[driverId].inputTerm != nullptr) {
-      odb::dbInst* driverInst = graph_[driverId].inputTerm->getInst();
-      odb::dbITerm* firstOutput = driverInst->getFirstOutput();
-      driverNet = firstOutput->getNet();
+    odb::dbNet* driverNet = clkInputNet;
+    if (driverId != builderSrcId) {
+      odb::dbITerm* driverTerm = graph_[driverId].driverTerm;
+      driverNet = driverTerm ? driverTerm->getNet() : nullptr;
       if (!driverNet) {
         continue;
       }
-    } else {
-      driverNet = clkInputNet;
     }
 
     activeNets.insert(driverNet);
@@ -251,18 +248,20 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         if (!sink && !propagateClock(sinkIterm)) {
           continue;
         }
+        std::vector<odb::dbITerm*> outputs;
         if (!sink) {
-          // Only propagating instances are traversed through their output net
-          odb::dbITerm* outTerm = sinkInst->getFirstOutput();
-          if (!outTerm || !outTerm->getNet()
-              || activeNets.contains(outTerm->getNet())) {
+          outputs = clockOutputs(sinkIterm);
+          std::erase_if(outputs, [&](odb::dbITerm* outTerm) {
+            return activeNets.contains(outTerm->getNet());
+          });
+          if (outputs.empty()) {
             continue;
           }
         }
         int sinkId = graph_.size();
         std::string sinkName = sinkInst->getName();
-        GraphNode sinkNode = GraphNode(sinkId, sinkName, sinkIterm);
-        graph_.push_back(std::move(sinkNode));
+        odb::dbITerm* singleOut = outputs.size() == 1 ? outputs[0] : nullptr;
+        graph_.emplace_back(sinkId, sinkName, sinkIterm, singleOut);
         graph_[driverId].childrenIds.push_back(sinkId);
 
         if (!useful_skew_
@@ -322,7 +321,18 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
           }
           continue;
         }
-        visitNode.emplace(sinkId, nullptr);
+        if (outputs.size() == 1) {
+          visitNode.emplace(sinkId, nullptr);
+        } else {
+          // Split multi-output cells into one node per clock output so delay
+          // insertion never mixes loads from different nets.
+          for (odb::dbITerm* outTerm : outputs) {
+            int outId = graph_.size();
+            graph_.emplace_back(outId, outTerm->getName(), nullptr, outTerm);
+            graph_[sinkId].childrenIds.push_back(outId);
+            visitNode.emplace(outId, nullptr);
+          }
+        }
       }
     }
   }
@@ -338,6 +348,55 @@ odb::dbITerm* LatencyBalancer::getFirstInput(odb::dbInst* inst) const
   }
 
   return nullptr;
+}
+
+std::vector<odb::dbITerm*> LatencyBalancer::clockOutputs(
+    odb::dbITerm* inputTerm) const
+{
+  std::vector<odb::dbITerm*> outputs;
+  int totalOutputs = 0;
+  for (odb::dbITerm* iterm : inputTerm->getInst()->getITerms()) {
+    if (iterm->isOutputSignal(/*io=*/false)) {
+      ++totalOutputs;
+      if (iterm->getNet() != nullptr) {
+        outputs.push_back(iterm);
+      }
+    }
+  }
+  if (totalOutputs <= 1 || outputs.empty()) {
+    return outputs;
+  }
+  const sta::Pin* inPin = network_->dbToSta(inputTerm);
+  sta::Vertex* inVertex = inPin ? timingGraph_->pinLoadVertex(inPin) : nullptr;
+  if (inVertex == nullptr) {
+    return outputs;
+  }
+  const sta::ClkTreeSearchPred pred(openSta_);
+  std::erase_if(outputs, [&](odb::dbITerm* iterm) {
+    const sta::Pin* outPin = network_->dbToSta(iterm);
+    if (outPin == nullptr) {
+      return true;
+    }
+    sta::VertexOutEdgeIterator edgeIter(inVertex, timingGraph_);
+    while (edgeIter.hasNext()) {
+      sta::Edge* edge = edgeIter.next();
+      if (edge->to(timingGraph_)->pin() != outPin) {
+        continue;
+      }
+      if (std::ranges::any_of(openSta_->modes(), [&](const sta::Mode* mode) {
+            const sta::Sdc* sdc = mode->sdc();
+            return pred.searchFrom(inVertex, mode)
+                   && pred.searchThru(edge, mode)
+                   && !sdc->isDisabledConstraint(outPin)
+                   && !sdc->isLeafPinClock(outPin)
+                   && !openSta_->isConstant(outPin, mode);
+          })) {
+        return false;
+      }
+    }
+    return true;
+  });
+  return outputs;
 }
 
 float LatencyBalancer::getVertexClkArrival(sta::Vertex* sinkVertex,
@@ -467,17 +526,12 @@ void LatencyBalancer::computeSinkArrivalRecur(
           sumArrivals += (arrival + insDelay);
           numSinks++;
         }
-      } else {
-        // not a sink, but a clock gater
-        odb::dbITerm* outTerm = inst->getFirstOutput();
-        if (outTerm) {
+      } else if (propagateClock(iterm)) {
+        // Not a sink, e.g. a clock gate or combinational clock cell.
+        for (odb::dbITerm* outTerm : clockOutputs(iterm)) {
           odb::dbNet* outNet = outTerm->getNet();
-          bool propagate = propagateClock(iterm);
-          if (outNet && propagate && activeNets.insert(outNet).second) {
-            odb::dbSet<odb::dbITerm> iterms = outNet->getITerms();
-            odb::dbSet<odb::dbITerm>::iterator iter;
-            for (iter = iterms.begin(); iter != iterms.end(); ++iter) {
-              odb::dbITerm* inTerm = *iter;
+          if (activeNets.insert(outNet).second) {
+            for (odb::dbITerm* inTerm : outNet->getITerms()) {
               if (inTerm->getIoType() == odb::dbIoType::INPUT) {
                 computeSinkArrivalRecur(
                     topClokcNet, inTerm, sumArrivals, numSinks, activeNets);
@@ -777,7 +831,7 @@ std::optional<double> LatencyBalancer::usefulSkewTarget(odb::dbInst* inst) const
   return std::nullopt;
 }
 
-void LatencyBalancer::balanceLatencies(int nodeId)
+std::vector<odb::dbITerm*> LatencyBalancer::balanceLatencies(int nodeId)
 {
   GraphNode* node = &graph_[nodeId];
 
@@ -795,16 +849,48 @@ void LatencyBalancer::balanceLatencies(int nodeId)
             = std::llround((worseDelay_ - *node->arrival) * dpUnit_);
       }
     }
-    return;
+    return {};
   }
 
+  if (node->inputTerm != nullptr && node->driverTerm == nullptr) {
+    std::vector<std::pair<int, std::vector<odb::dbITerm*>>> active;
+    int64_t minDly = std::numeric_limits<int64_t>::max();
+    for (int child : node->childrenIds) {
+      std::vector<odb::dbITerm*> loads = balanceLatencies(child);
+      if (const std::optional<int64_t> dly = graph_[child].dlyNeeded) {
+        minDly = std::min(minDly, *dly);
+        active.emplace_back(child, std::move(loads));
+      }
+    }
+    if (!active.empty()) {
+      for (const auto& [child, loads] : active) {
+        const std::optional<int64_t> dly = graph_[child].dlyNeeded;
+        if (!dly || *dly <= minDly) {
+          continue;
+        }
+        int outX = 0;
+        int outY = 0;
+        graph_[child].driverTerm->getAvgXY(&outX, &outY);
+        if (const std::vector<std::string> bufs
+            = computeNumberOfDelayBuffers(*dly - minDly, outX, outY, loads);
+            !bufs.empty()) {
+          insertDelayBuffers(outX, outY, bufs, loads);
+        }
+      }
+      node->dlyNeeded = minDly;
+    }
+    return {};
+  }
+
+  odb::dbITerm* const srcTerm
+      = node->inputTerm ? node->inputTerm : node->driverTerm;
   odb::dbBTerm* const clkInput
-      = node->inputTerm ? nullptr : root_->getTopInputNet()->get1stBTerm();
-  if (node->inputTerm == nullptr && clkInput == nullptr) {
+      = srcTerm ? nullptr : root_->getTopInputNet()->get1stBTerm();
+  if (srcTerm == nullptr && clkInput == nullptr) {
     for (int child : node->childrenIds) {
       balanceLatencies(child);
     }
-    return;
+    return {};
   }
 
   // If it is not a leaf node compute the amount of buffers needed for its
@@ -812,12 +898,12 @@ void LatencyBalancer::balanceLatencies(int nodeId)
   std::vector<odb::dbITerm*> sinksInput;
   std::optional<int64_t> previousDlyNeeded;
   int srcX, srcY;
-  if (node->inputTerm == nullptr) {
+  if (srcTerm == nullptr) {
     odb::Rect clkInputBBox = clkInput->getBBox();
     srcX = clkInputBBox.xCenter();
     srcY = clkInputBBox.yCenter();
   } else {
-    node->inputTerm->getAvgXY(&srcX, &srcY);
+    srcTerm->getAvgXY(&srcX, &srcY);
   }
 
   std::map<int64_t, std::vector<odb::dbITerm*>> delayNeeded2Childern;
@@ -898,6 +984,7 @@ void LatencyBalancer::balanceLatencies(int nodeId)
   }
 
   node->dlyNeeded = previousDlyNeeded;
+  return sinksInput;
 }
 
 odb::dbITerm* LatencyBalancer::insertDelayBuffers(

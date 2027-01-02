@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2019-2025, The OpenROAD Authors
+// Copyright (c) 2019-2026, The OpenROAD Authors
 
 #pragma once
 
@@ -34,8 +34,14 @@ namespace cts {
 
 struct GraphNode
 {
-  GraphNode(int id, std::string name, odb::dbITerm* inputTerm)
-      : id(id), name(std::move(name)), inputTerm(inputTerm)
+  GraphNode(int id,
+            std::string name,
+            odb::dbITerm* inputTerm,
+            odb::dbITerm* driverTerm = nullptr)
+      : id(id),
+        name(std::move(name)),
+        inputTerm(inputTerm),
+        driverTerm(driverTerm)
   {
   }
 
@@ -46,6 +52,7 @@ struct GraphNode
   std::optional<int64_t> dlyNeeded;
   int nBuffInsert = -1;
   odb::dbITerm* inputTerm = nullptr;
+  odb::dbITerm* driverTerm = nullptr;
 };
 
 struct DPResult
@@ -100,6 +107,9 @@ class LatencyBalancer
                                  double& wireCap);
   void buildGraph(odb::dbNet* clkInputNet);
   odb::dbITerm* getFirstInput(odb::dbInst* inst) const;
+  // Returns connected output pins reachable from inputTerm, filtered to active
+  // non-constant clock arcs on multi-output cells.
+  std::vector<odb::dbITerm*> clockOutputs(odb::dbITerm* inputTerm) const;
   float getVertexClkArrival(sta::Vertex* sinkVertex,
                             odb::dbNet* topNet,
                             odb::dbITerm* iterm);
@@ -129,7 +139,7 @@ class LatencyBalancer
   // evaluate the delay of the its children, if the children need delay buffers
   // and need different ammount of delay buffers, isert this difference, to the
   // child that need more buffers.
-  void balanceLatencies(int nodeId);
+  std::vector<odb::dbITerm*> balanceLatencies(int nodeId);
   odb::dbITerm* insertDelayBuffers(
       int srcX,
       int srcY,
