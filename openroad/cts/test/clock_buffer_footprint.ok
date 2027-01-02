@@ -21,7 +21,7 @@ CTS config:
 -macro_clustering_size:              4
 -num_static_layers:                  1
 -root_buf:                           undefined
--sink_buffer_max_cap_derate:         0.01
+-sink_buffer_max_cap_derate:         1.0
 -sink_clustering_levels:             0
 -sink_clustering_max_diameter:       50.0
 -sink_clustering_size:               30

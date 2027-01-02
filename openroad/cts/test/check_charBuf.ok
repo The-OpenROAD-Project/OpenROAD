@@ -4,7 +4,7 @@
 [INFO ODB-0131]     Created 16 components and 96 component-terminals.
 [INFO ODB-0133]     Created 1 nets and 16 connections.
 [INFO CTS-0050] Root buffer is CLKBUF_X3.
-[INFO CTS-0051] Sink buffer is CLKBUF_X1.
+[INFO CTS-0051] Sink buffer is CLKBUF_X2.
 [INFO CTS-0052] The following clock buffers will be used for CTS:
                     CLKBUF_X1
                     CLKBUF_X2
