@@ -780,6 +780,36 @@ TEST_F(AbcTest, ExtractsOneCutForEachModuleWithHierarchy)
 // An output of a module that is wired back to one of its inputs is two nets
 // inside the module.  The gate on the input is in the cut with the gate on
 // the output, and the net of the input is an input of the cut.
+TEST_F(AbcTest, AnEndpointWithNoNetIsNotAnOutputOfACut)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  LoadVerilog(
+      testPath("module_loop_extract.v"), /*top=*/"top", /*hierarchy=*/true);
+
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  odb::dbInst* open_flop
+      = odb::dbInst::create(block, db_->findMaster("DFF_X1"), "open_flop");
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta_->ensureGraph();
+  sta::Vertex* open_vertex = sta_->graph()->pinLoadVertex(
+      network->dbToSta(open_flop->findITerm("D")));
+  ASSERT_NE(open_vertex, nullptr);
+
+  LogicExtractorFactory logic_extractor(sta_.get(), &logger_);
+  logic_extractor.AppendEndpoint(open_vertex);
+  for (sta::Vertex* vertex : sta_->endpoints()) {
+    logic_extractor.AppendEndpoint(vertex);
+  }
+
+  std::vector<LogicCut> cuts = logic_extractor.BuildLogicCuts(abc_library);
+  ASSERT_EQ(cuts.size(), 1);
+  EXPECT_EQ(cuts[0].cut_instances().size(), 2);
+  EXPECT_EQ(cuts[0].primary_outputs().size(), 2);
+}
+
 TEST_F(AbcTest, ASignalThatComesBackThroughAPortIsAnInputOfTheCut)
 {
   AbcLibraryFactory factory(&logger_);

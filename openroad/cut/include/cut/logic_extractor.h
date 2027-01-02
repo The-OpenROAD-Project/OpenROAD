@@ -62,12 +62,15 @@ class LogicExtractorFactory
   // The vertices of the logic in the fanin of the endpoints.
   std::vector<sta::Vertex*> CollectCutVertices(AbcLibrary& abc_library);
   // The cut of the vertices.  The endpoints are those that the cut may
-  // drive.
-  LogicCut BuildCutOfVertices(std::vector<sta::Vertex*>& cut_vertices,
-                              const std::vector<sta::Vertex*>& endpoints);
+  // drive, and endpoint_set holds every endpoint.
+  LogicCut BuildCutOfVertices(
+      std::vector<sta::Vertex*>& cut_vertices,
+      const std::vector<sta::Vertex*>& endpoints,
+      const std::unordered_set<sta::Vertex*>& endpoint_set);
   // Process vertices from BFS STA output to find the primary inputs.
   std::vector<sta::Pin*> GetPrimaryInputs(
-      std::vector<sta::Vertex*>& cut_vertices);
+      std::vector<sta::Vertex*>& cut_vertices,
+      const std::unordered_set<sta::Vertex*>& endpoint_set);
   std::vector<sta::Pin*> GetPrimaryOutputs(
       std::vector<sta::Vertex*>& cut_vertices,
       const std::vector<sta::Vertex*>& endpoints);
