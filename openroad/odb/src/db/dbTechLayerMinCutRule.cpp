@@ -107,7 +107,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayerMinCutRule& obj)
   } else {
     int area;
     stream >> area;
-    obj.area_ = static_cast<int64_t>(area) * 20000;
+    obj.area_ = static_cast<int64_t>(area) * kAreaMigrationDbuScale;
   }
   // User Code End >>area_
   stream >> obj.area_within_dist_;

@@ -341,7 +341,11 @@ dbIStream& operator>>(dbIStream& stream, _dbTech& tech)
   if (db->isLessThanSchema(kSchemaRemoveDbuPerMicron)) {
     int dbu_per_micron;
     stream >> dbu_per_micron;
-    db->dbu_per_micron_ = dbu_per_micron;
+    // A zero would make the pre-kSchemaStoreAreaAsInt64 area de-scale in
+    // operator>>(dbIStream&, _dbDatabase&) divide by zero; keep the default.
+    if (dbu_per_micron != 0) {
+      db->dbu_per_micron_ = dbu_per_micron;
+    }
   }
   stream >> tech.manufacturing_grid_;
 
