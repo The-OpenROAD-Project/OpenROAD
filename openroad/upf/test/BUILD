@@ -12,6 +12,7 @@ COMPULSORY_TESTS = [
     "levelshifter",
     "write",
     "isolation",
+    "isolation_clamp_value",
     "isolation_location",
     "isolation_nested",
     "isolation_select",
@@ -23,6 +24,7 @@ ALL_TESTS = COMPULSORY_TESTS
 filegroup(
     name = "regression_resources",
     srcs = [
+        "data/isolation/clamp_value.upf",
         "data/isolation/mpd_top.upf",
         "data/isolation/mpd_top.v",
         "data/isolation/mpd_top_location.upf",
