@@ -939,14 +939,7 @@ HGraphPtr Coarsener::Contraction(
                                      timing_paths_c,
                                      logger_);
 
-  // fill vertex_c_attr which maps the vertex to its corresponding cluster
-  // To simpify the implementation, the vertex_c_attr maps the original larger
-  // hypergraph
-  clustered_hgraph->ResetVertexCAttr();
-  for (int v = 0; v < hgraph->GetNumVertices(); v++) {
-    clustered_hgraph->AddVertexCAttr(vertex_cluster_id_vec[v], v);
-  }
-
+  clustered_hgraph->SetClusters(*hgraph, vertex_cluster_id_vec);
   return clustered_hgraph;
 }
 

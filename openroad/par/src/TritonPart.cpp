@@ -575,7 +575,7 @@ void TritonPart::EvaluateHypergraphSolution(
     std::ranges::fill(scale_factor_, 1.0);
   }
 
-  // adjust the size of vertices based on scale factor
+  original_hypergraph_->SetBalanceMode(base_balance_, scale_factor_);
   for (int i = 0; i < num_parts_; ++i) {
     base_balance_[i] = base_balance_[i] / scale_factor_[i];
   }
@@ -810,7 +810,7 @@ void TritonPart::EvaluatePartDesignSolution(
     std::ranges::fill(scale_factor_, 1.0);
   }
 
-  // adjust the size of vertices based on scale factor
+  original_hypergraph_->SetBalanceMode(base_balance_, scale_factor_);
   for (int i = 0; i < num_parts_; ++i) {
     base_balance_[i] = base_balance_[i] / scale_factor_[i];
   }
@@ -1820,7 +1820,7 @@ void TritonPart::MultiLevelPartition()
     std::ranges::fill(scale_factor_, 1.0);
   }
 
-  // rescale the base balance based on scale_factor
+  original_hypergraph_->SetBalanceMode(base_balance_, scale_factor_);
   for (int i = 0; i < num_parts_; i++) {
     base_balance_[i] = base_balance_[i] / scale_factor_[i];
   }
