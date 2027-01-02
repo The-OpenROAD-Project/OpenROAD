@@ -25,10 +25,10 @@ Negotiation phase 1 converged at iteration 1.
 Detailed Placement Analysis
 ---------------------------------
 legalizer            negotiation
-total moves                  12
-total displacement         24.3 u
-average displacement        2.2 u
-max displacement            4.3 u
+total moves                  13
+total displacement         23.5 u
+average displacement        2.1 u
+max displacement            4.2 u
 original HPWL               0.0 u
 legalized HPWL              0.0 u
 delta HPWL                    0 %

@@ -733,6 +733,37 @@ void NegotiationLegalizer::initialSnap()
             die_xlo_ + cell.init_x * site_width_,
             die_ylo_ + dpl_grid->gridYToDbu(GridY{cell.init_y}).v);
       }
+    } else if (!isValidRow(cell.y, cell, cell.x)) {
+      // Shift only cell.y (keeping cell.init_y as the GP anchor) to the nearest
+      // placeable hosting row so iter-0 usage reflects legal host rows.
+      int target_y = row_y_dbu_[cell.y];
+      if (cell.db_inst != nullptr) {
+        int db_x = 0;
+        int db_y = 0;
+        cell.db_inst->getLocation(db_x, db_y);
+        target_y = db_y - die_ylo_;
+      }
+      const int max_step = effectiveRowCap(cell);
+      int best = cell.y;
+      int best_d = std::numeric_limits<int>::max();
+      for (int step : {-1, 1}) {
+        for (int offset = 1; offset <= max_step; ++offset) {
+          const int r = cell.y + step * offset;
+          if (r < 0 || r + cell.height > grid_h_
+              || !placeable(idx, cell.x, r)) {
+            break;
+          }
+          if (isValidRow(r, cell, cell.x)) {
+            const int d = std::abs(row_y_dbu_[r] - target_y);
+            if (d < best_d || (d == best_d && (idx % 2) == 1)) {
+              best_d = d;
+              best = r;
+            }
+            break;
+          }
+        }
+      }
+      cell.y = best;
     }
   }
 

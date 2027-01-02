@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -3918,6 +3919,216 @@ TEST_F(CheckPlacementTest, CheckOneSiteGapIgnoresSelfOnHybridGrid)
   grid.paintPixel(net.getNode(upper_anchor));
   EXPECT_FALSE(drc.checkOneSiteGap(probe_node, GridX{7}, GridY{0}));
   EXPECT_TRUE(drc.checkOneSiteGap(probe_node, GridX{9}, GridY{0}));
+}
+
+class NegotiationRowSnapTest : public CheckPlacementTest
+{
+ protected:
+  static constexpr int kHalfHeight = kRowHeight / 2;
+  static constexpr int kSites = 24;
+  static constexpr int kFullRows = 4;
+
+  void buildHalfRowBlock(const char* name)
+  {
+    odb::dbSite* half_site = odb::dbSite::create(lib_, "NEG_HALF_SITE");
+    half_site->setClass(odb::dbSiteClass::CORE);
+    half_site->setWidth(kSiteWidth);
+    half_site->setHeight(kHalfHeight);
+    half_site->setSymmetryX();
+    half_site->setSymmetryY();
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, name);
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    block_->setDieArea(
+        odb::Rect(0, 0, kSites * kSiteWidth, kFullRows * kRowHeight));
+    for (int r = 0; r < 2 * kFullRows; ++r) {
+      odb::dbRow::create(
+          block_,
+          ("HALF_" + std::to_string(r)).c_str(),
+          half_site,
+          0,
+          r * kHalfHeight,
+          (r % 2 == 0) ? odb::dbOrientType::R0 : odb::dbOrientType::MX,
+          odb::dbRowDir::HORIZONTAL,
+          kSites,
+          kSiteWidth);
+    }
+    for (int r = 0; r < kFullRows; ++r) {
+      odb::dbRow::create(
+          block_,
+          ("FULL_" + std::to_string(r)).c_str(),
+          site_,
+          0,
+          r * kRowHeight,
+          (r % 2 == 0) ? odb::dbOrientType::R0 : odb::dbOrientType::MX,
+          odb::dbRowDir::HORIZONTAL,
+          kSites,
+          kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+  }
+
+  odb::dbInst* addInv(const char* name,
+                      int site_x,
+                      int y_dbu,
+                      odb::dbPlacementStatus status
+                      = odb::dbPlacementStatus::PLACED)
+  {
+    odb::dbInst* inst
+        = odb::dbInst::create(block_, lib_->findMaster("INV_X1"), name);
+    inst->setLocation(site_x * kSiteWidth, y_dbu);
+    inst->setOrient(odb::dbOrientType::R0);
+    inst->setPlacementStatus(status);
+    return inst;
+  }
+  int placeAndCountMoves(const char* tag)
+  {
+    const std::string log_path
+        = testing::TempDir() + "/neg_row_snap_" + tag + ".log";
+    {
+      utl::Logger log(log_path.c_str());
+      Opendp dp(db_.get(), &log);
+      dp.detailedPlacement(0, 0);
+      dp.reportLegalizationStats();
+    }
+    std::ifstream in(log_path);
+    std::string line;
+    const std::string prefix = "total moves";
+    while (std::getline(in, line)) {
+      if (line.starts_with(prefix)) {
+        return std::stoi(line.substr(prefix.size()));
+      }
+    }
+    return -1;
+  }
+};
+
+TEST_F(NegotiationRowSnapTest, SnapsToNearestHostingRowAndAlternatesTies)
+{
+  buildHalfRowBlock("neg_snap_nearest");
+  // Place pairs on both sides of y = kHalfHeight so consecutive indices span
+  // both tie-break parities and prove unrounded db locations break toward row
+  // 0 and row 1 respectively.
+  odb::dbInst* u_low_0 = addInv("u_low_0", 2, kHalfHeight - 100);
+  odb::dbInst* u_low_1 = addInv("u_low_1", 6, kHalfHeight - 100);
+  odb::dbInst* u_high_0 = addInv("u_high_0", 10, kHalfHeight + 100);
+  odb::dbInst* u_high_1 = addInv("u_high_1", 14, kHalfHeight + 100);
+  // Near the very top full row to cover r + cell.height == grid_h_.
+  const int top_y = (kFullRows - 1) * kRowHeight;
+  odb::dbInst* u_top = addInv("u_top", 18, top_y - kHalfHeight + 100);
+  // Exact midpoint ties between full row 2 and full row 3 alternate by index.
+  const int mid_y = 2 * kRowHeight + kHalfHeight;
+  odb::dbInst* t0 = addInv("t0", 2, mid_y);
+  odb::dbInst* t1 = addInv("t1", 10, mid_y);
+
+  EXPECT_EQ(placeAndCountMoves("nearest"), 0);
+  EXPECT_NO_THROW(dp_.checkPlacement(false));
+  EXPECT_EQ(u_low_0->getLocation().y(), 0);
+  EXPECT_EQ(u_low_1->getLocation().y(), 0);
+  EXPECT_EQ(u_high_0->getLocation().y(), kRowHeight);
+  EXPECT_EQ(u_high_1->getLocation().y(), kRowHeight);
+  EXPECT_EQ(u_top->getLocation().y(), top_y);
+  EXPECT_NE(t0->getLocation().y(), t1->getLocation().y());
+  EXPECT_EQ(t0->getLocation().y() + t1->getLocation().y(), 5 * kRowHeight);
+}
+
+TEST_F(NegotiationRowSnapTest, PreservesInitYAnchorWhenNearestRowIsCrowded)
+{
+  buildHalfRowBlock("neg_snap_anchor");
+  // Anchor a movable INV_X1 at (6, 0) flanked by fixed cells at 2..5 and 8..11
+  // so row 0 is placeable (movable overlap only) yet the nearest free spot on
+  // row 0 is 6 sites away. With init_y kept on the half-row (4 sites from both
+  // row 0 and row 1), u moves vertically to (6, kRowHeight) instead of
+  // shifting 6 sites horizontally on row 0 (which would beat the 7-site jump
+  // if init_y had been overwritten to row 0).
+  for (int sx : {2, 4, 8, 10}) {
+    addInv(("fix_" + std::to_string(sx)).c_str(),
+           sx,
+           0,
+           odb::dbPlacementStatus::FIRM);
+  }
+  addInv("occ", 6, 0);
+  odb::dbInst* u = addInv("u", 6, kHalfHeight - 100);
+
+  ASSERT_NO_THROW(dp_.detailedPlacement(0, 0));
+  EXPECT_NO_THROW(dp_.checkPlacement(false));
+  EXPECT_EQ(u->getLocation().x(), 6 * kSiteWidth);
+  EXPECT_EQ(u->getLocation().y(), kRowHeight);
+}
+
+TEST_F(NegotiationRowSnapTest, SkipsBlockedAndOutOfFenceRows)
+{
+  buildHalfRowBlock("neg_snap_fence");
+  // Place a half-height blocker on half-row 0 only so u_blk starts on an
+  // unobstructed half-row 1 (entering the invalid-row snap branch) while full
+  // row 0 (half-rows 0..1) is blocked.
+  odb::dbMaster* half_blk = odb::dbMaster::create(lib_, "NEG_HALF_BLK");
+  half_blk->setType(odb::dbMasterType::CORE);
+  half_blk->setWidth(kSiteWidth);
+  half_blk->setHeight(kHalfHeight);
+  half_blk->setSite(lib_->findSite("NEG_HALF_SITE"));
+  half_blk->setOrigin(0, 0);
+  half_blk->setFrozen();
+  odb::dbInst* blk = odb::dbInst::create(block_, half_blk, "blk");
+  blk->setLocation(2 * kSiteWidth, 0);
+  blk->setOrient(odb::dbOrientType::R0);
+  blk->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  odb::dbInst* u_blk = addInv("u_blk", 2, kHalfHeight - 100);
+
+  odb::dbInst* u_fence = addInv("u_fence", 10, kHalfHeight - 100);
+  odb::dbRegion* region = odb::dbRegion::create(block_, "upper");
+  region->setRegionType(odb::dbRegionType::EXCLUSIVE);
+  odb::dbBox::create(
+      region, 8 * kSiteWidth, kHalfHeight, 14 * kSiteWidth, 2 * kRowHeight);
+  odb::dbGroup* group = odb::dbGroup::create(region, "upper_group");
+  group->addInst(u_fence);
+
+  EXPECT_EQ(placeAndCountMoves("fence"), 0);
+  EXPECT_NO_THROW(dp_.checkPlacement(false));
+  EXPECT_EQ(u_blk->getLocation().y(), kRowHeight);
+  EXPECT_EQ(u_fence->getLocation().y(), kRowHeight);
+}
+
+TEST_F(NegotiationRowSnapTest, DoesNotCrossBlockagesOrExceedRowCap)
+{
+  buildHalfRowBlock("neg_snap_blocked_both");
+  odb::dbMaster* half_blk = odb::dbMaster::create(lib_, "NEG_HALF_BLK");
+  half_blk->setType(odb::dbMasterType::CORE);
+  half_blk->setWidth(kSiteWidth);
+  half_blk->setHeight(kHalfHeight);
+  half_blk->setSite(lib_->findSite("NEG_HALF_SITE"));
+  half_blk->setOrigin(0, 0);
+  half_blk->setFrozen();
+  auto add_blk = [&](const char* name, int half_row) {
+    odb::dbInst* blk = odb::dbInst::create(block_, half_blk, name);
+    blk->setLocation(6 * kSiteWidth, half_row * kHalfHeight);
+    blk->setOrient(odb::dbOrientType::R0);
+    blk->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  };
+  // Block both adjacent hosting rows around u at half-row 1 (rows 1..2 free)
+  // while leaving (6, 3 * kRowHeight) open above and (5, 0)/(7, 0) adjacent.
+  add_blk("blk_lo", 0);
+  add_blk("blk_hi3", 3);
+  add_blk("blk_hi4", 4);
+  add_blk("blk_hi5", 5);
+  odb::dbInst* u = addInv("u", 6, kHalfHeight);
+
+  dp_.detailedPlacement(0, 0);
+  EXPECT_NO_THROW(dp_.checkPlacement(false));
+  EXPECT_LE(u->getLocation().y(), kRowHeight);
+  EXPECT_NE(u->getLocation().x(), 6 * kSiteWidth);
+
+  // Without FULL_1, half-row 2 is 2 grid rows from the nearest hosting row,
+  // so max_displacement_y = 1 must stop the snap instead of exceeding the cap.
+  odb::dbInst::destroy(u);
+  for (odb::dbRow* row : block_->getRows()) {
+    if (row->getName() == "FULL_1") {
+      odb::dbRow::destroy(row);
+      break;
+    }
+  }
+  addInv("u_cap", 12, kRowHeight);
+  EXPECT_THROW(dp_.detailedPlacement(10, 1), std::runtime_error);
 }
 
 }  // namespace
