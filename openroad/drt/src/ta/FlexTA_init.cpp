@@ -954,8 +954,9 @@ frCoord FlexTAWorker::initFixedObjs_calcBloatDist(frBlockObject* obj,
 
 void FlexTAWorker::init()
 {
-  rq_.init();
+  // Populate tracks before rq_.init(), which indexes directly by track coord.
   initTracks();
+  rq_.init();
   initFixedObjs();
   initIroutes();
   initCosts();
