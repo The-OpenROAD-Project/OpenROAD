@@ -1908,6 +1908,7 @@ class frLef58CornerSpacingConstraint : public frConstraint
   {
     return (isHorizontal ? tbl_.find(width).first : tbl_.find(width).second);
   }
+  frCoord getMinWidth() const { return tbl_.getMinRow(); }
   frCoord findMin() const
   {
     return std::min(tbl_.findMin().first, tbl_.findMin().second);
