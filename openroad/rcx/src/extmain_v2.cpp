@@ -792,9 +792,6 @@ void extMain::initJunctionIdMaps(dbNet* net)
   }
   uint32_t srcJid;
   dbWirePathItr pitr;
-  if (_mergeResBound == 0.0 && !_mergeViaRes) {
-    return;
-  }
   dbWire* wire = net->getWire();
 
   dbWirePath path;

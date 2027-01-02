@@ -1,0 +1,10 @@
+[INFO ODB-0227] LEF file: sky130hs/sky130hs.tlef, created 13 layers, 25 vias
+[INFO ODB-0128] Design: top
+[INFO ODB-0130]     Created 2 pins.
+[INFO ODB-0133]     Created 1 nets and 0 connections.
+[INFO RCX-0375] Using LEF RC values to extract!
+[INFO RCX-0431] Defined process_corner LEF_RC with ext_model_index 0
+[INFO RCX-0501] RC segment generation top (max_merge_res 0.0) ...
+[INFO RCX-0502] Final 4 rc segments
+[INFO RCX-0443] 1 nets finished
+No differences found.
