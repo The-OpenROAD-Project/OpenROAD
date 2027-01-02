@@ -4,7 +4,12 @@
 #include <algorithm>
 #include <cassert>
 #include <climits>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -713,7 +718,7 @@ void FlexRP::prep_via2viaForbiddenLen_helper(const frLayerNum& lNum,
   prep_via2viaForbiddenLen_lef58CutSpcTbl(
       lNum, viaDef1, viaDef2, isHorizontal, forbiddenRanges);
   prep_via2viaForbiddenLen_minStep(
-      lNum, viaDef1, viaDef2, !isHorizontal, forbiddenRanges);
+      lNum, viaDef1, viaDef2, !isHorizontal, forbiddenRanges, ndr);
 
   // merge forbidden ranges
   boost::icl::interval_set<frCoord> forbiddenIntvSet;
@@ -745,8 +750,14 @@ void FlexRP::prep_via2viaForbiddenLen_helper(const frLayerNum& lNum,
 
 bool FlexRP::hasMinStepViol(const odb::Rect& r1,
                             const odb::Rect& r2,
-                            const frLayerNum lNum)
+                            const frLayerNum lNum,
+                            const bool checkLef58,
+                            const odb::Rect* bridge,
+                            std::set<int>* violRuleIds)
 {
+  if (violRuleIds != nullptr) {
+    violRuleIds->clear();
+  }
   const gtl::rectangle_data<frCoord> rect1(
       r1.xMin(), r1.yMin(), r1.xMax(), r1.yMax());
   const gtl::rectangle_data<frCoord> rect2(
@@ -757,6 +768,10 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   using boost::polygon::operators::operator+=;
   set += rect1;
   set += rect2;
+  if (bridge != nullptr) {
+    set += gtl::rectangle_data<frCoord>(
+        bridge->xMin(), bridge->yMin(), bridge->xMax(), bridge->yMax());
+  }
   std::vector<gtl::polygon_90_with_holes_data<frCoord>> polys;
   set.get_polygons(polys);
   if (polys.size() != 1) {
@@ -764,7 +779,8 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   }
 
   gtl::polygon_90_with_holes_data<frCoord> poly = *polys.begin();
-  std::unique_ptr<drc::gcNet> uTestNet = std::make_unique<drc::gcNet>(0);
+  std::unique_ptr<drc::gcNet> uTestNet = std::make_unique<drc::gcNet>(
+      static_cast<int>(tech_->getLayers().size()));
   drc::gcNet* testNet = uTestNet.get();
   std::unique_ptr<drc::gcPin> uTestPin
       = std::make_unique<drc::gcPin>(poly, lNum, testNet);
@@ -808,6 +824,14 @@ bool FlexRP::hasMinStepViol(const odb::Rect& r1,
   testPin->addPolygonEdges(tmpEdges);
   // check gc minstep violations
   drc::FlexGCWorker worker(tech_, logger_, makeGCOptions(*router_cfg_));
+  if (checkLef58) {
+    std::set<int> viols = worker.checkLef58MinStep(testPin);
+    const bool hasViol = !viols.empty();
+    if (violRuleIds != nullptr) {
+      *violRuleIds = std::move(viols);
+    }
+    return hasViol;
+  }
   worker.checkMinStep(testPin);
   return !worker.getMarkers().empty();
 }
@@ -816,14 +840,17 @@ void FlexRP::prep_via2viaForbiddenLen_minStep(const frLayerNum& lNum,
                                               const frViaDef* viaDef1,
                                               const frViaDef* viaDef2,
                                               const bool isVertical,
-                                              ForbiddenRanges& forbiddenRanges)
+                                              ForbiddenRanges& forbiddenRanges,
+                                              frNonDefaultRule* ndr)
 {
   if (!viaDef1 || !viaDef2) {
     return;
   }
-  const frMinStepConstraint* con
-      = tech_->getLayer(lNum)->getMinStepConstraint();
-  if (!con) {
+  frLayer* layer = tech_->getLayer(lNum);
+  const frMinStepConstraint* con = layer->getMinStepConstraint();
+  const std::vector<frLef58MinStepConstraint*>& lef58Cons
+      = layer->getLef58MinStepConstraints();
+  if (!con && lef58Cons.empty()) {
     return;
   }
   if (viaDef1->getLayer1Num() == viaDef2->getLayer1Num()) {
@@ -862,122 +889,117 @@ void FlexRP::prep_via2viaForbiddenLen_minStep(const frLayerNum& lNum,
       return;
     }
   }
-  // example where shifting is vertical and other is horizontal
-  //      shiftingHigh
-  //      _____
-  //     |     | <-shiftingEdge (the vertical one)
-  //   __|     |__ otherEdge (the horizontal one)
-  //  |           |
-  //  |__       __|
-  //     |     |
-  //     |_____|
-  //     shiftingLow
-  int shiftingEdge, otherEdge, shiftingLow, otherLow, otherHigh, minRange = 0;
-  if (other->contains(*shifting)) {
-    if (isVertical) {
-      minRange = other->yMax() - shifting->yMax() + 1;
-      shifting->moveDelta(0, minRange);
-    } else {
-      minRange = other->xMax() - shifting->xMax() + 1;
-      shifting->moveDelta(minRange, 0);
-    }
+  const frCoord oHigh = isVertical ? other->yMax() : other->xMax();
+  const frCoord sLow = isVertical ? shifting->yMin() : shifting->xMin();
+  const frCoord sHigh = isVertical ? shifting->yMax() : shifting->xMax();
+  frCoord wireWidth = layer->getWidth();
+  if (ndr) {
+    wireWidth = std::max(wireWidth, ndr->getWidth(lNum / 2 - 1));
   }
-  if (isVertical) {
-    shiftingEdge = shifting->yMax() - other->yMax();
-    otherEdge = other->xMax() - shifting->xMax();
-    shiftingLow = shifting->yMin();
-    otherLow = other->yMin();
-    otherHigh = other->yMax();
-  } else {
-    shiftingEdge = shifting->xMax() - other->xMax();
-    otherEdge = other->yMax() - shifting->yMax();
-    shiftingLow = shifting->xMin();
-    otherLow = other->xMin();
-    otherHigh = other->xMax();
-  }
-  int shift;
-  if (hasMinStepViol(*shifting, *other, lNum)) {
-    if (shiftingEdge < con->getMinStepLength()) {
-      shift = con->getMinStepLength() - shiftingEdge - 1;
-      if (shiftingLow < otherLow) {
-        shift = std::max(shift, otherLow - shiftingLow - 1);
-      }
-      if (isVertical) {
-        shifting->moveDelta(0, shift + 1);
-      } else {
-        shifting->moveDelta(shift + 1, 0);
-      }
-      if (hasMinStepViol(*shifting, *other, lNum)) {
-        shift = otherHigh - shiftingLow;
-      }
-    } else {
-      assert(otherEdge < con->getMinStepLength());
-      shift = otherHigh - shiftingLow;
+  const frCoord halfWidth = wireWidth / 2;
+  const std::int64_t maxReach = std::max<std::int64_t>({
+      std::abs(static_cast<std::int64_t>(sLow)),
+      std::abs(static_cast<std::int64_t>(sHigh)),
+      static_cast<std::int64_t>(halfWidth),
+  });
+  const std::int64_t maxSafeD = std::max<std::int64_t>(
+      0, std::numeric_limits<frCoord>::max() - 2 - maxReach);
+
+  auto eval = [&](const frCoord d,
+                  const bool checkLef58,
+                  std::set<int>* violRuleIds = nullptr) {
+    if (violRuleIds != nullptr) {
+      violRuleIds->clear();
     }
-  } else {
-    if (shiftingEdge < con->getMinStepLength()) {
-      if (con->getMaxLength() > 0) {
-        int div = 2;
-        int length = shiftingEdge;
-        const int topEdge_shifting
-            = isVertical ? shifting->dx() : shifting->dy();
-        const int topEdge_other = isVertical ? other->dy() : other->dx();
-        if (topEdge_shifting < con->getMinStepLength()) {
-          length += topEdge_shifting + shiftingEdge;
-          if (otherEdge < con->getMinStepLength()) {
-            length += 2 * otherEdge;
-            if (topEdge_other < con->getMinStepLength()) {
-              return;
-            }
-          }
-        } else if (otherEdge < con->getMinStepLength()) {
-          length += otherEdge;
-          div = 1;
-          if (topEdge_other < con->getMinStepLength()) {
-            length += topEdge_other + otherEdge + shiftingEdge;
-          }
+    odb::Rect shifted = *shifting;
+    shifted.moveDelta(isVertical ? 0 : d, isVertical ? d : 0);
+    if (!checkLef58 && other->contains(shifted)) {
+      return false;
+    }
+    const odb::Rect bridge
+        = isVertical
+              ? odb::Rect(-halfWidth, -halfWidth, halfWidth, d + halfWidth)
+              : odb::Rect(-halfWidth, -halfWidth, d + halfWidth, halfWidth);
+    const bool hasBridge = checkLef58 && d > 0 && halfWidth > 0;
+    return hasMinStepViol(shifted,
+                          *other,
+                          lNum,
+                          checkLef58,
+                          hasBridge ? &bridge : nullptr,
+                          violRuleIds);
+  };
+
+  for (const bool checkLef58 : {false, true}) {
+    if (checkLef58 ? lef58Cons.empty() : !con) {
+      continue;
+    }
+    std::int64_t maxFixed = oHigh;
+    std::int64_t minMoving = sLow;
+    if (checkLef58 && halfWidth > 0) {
+      maxFixed = std::max<std::int64_t>(maxFixed, -halfWidth);
+      minMoving = std::min<std::int64_t>(minMoving, halfWidth);
+    }
+    std::int64_t maxD = std::max<std::int64_t>(0, maxFixed - minMoving);
+    if (checkLef58) {
+      std::int64_t maxThreshold = 0;
+      for (const frLef58MinStepConstraint* lcon : lef58Cons) {
+        maxThreshold
+            = std::max<std::int64_t>(maxThreshold, lcon->getMinStepLength());
+        if (lcon->hasMinAdjacentLength()) {
+          maxThreshold = std::max<std::int64_t>(maxThreshold,
+                                                lcon->getMinAdjacentLength());
         }
-        shift = (con->getMaxLength() - length) / div + 1;
-        if (shift < 0) {
-          return;
+        if (lcon->hasMinAdjacentLength2()) {
+          maxThreshold = std::max<std::int64_t>(maxThreshold,
+                                                lcon->getMinAdjacentLength2());
         }
-        if (isVertical) {
-          shifting->moveDelta(0, shift);
-        } else {
-          shifting->moveDelta(shift, 0);
+        if (lcon->hasEolWidth()) {
+          maxThreshold
+              = std::max<std::int64_t>(maxThreshold, lcon->getEolWidth());
         }
-        if (hasMinStepViol(*shifting, *other, lNum)) {
-          minRange = shift;
-          shift = otherHigh - shiftingLow;
-        } else {
-          return;
-        }
-      } else {
-        return;
+        maxThreshold
+            = std::max<std::int64_t>(maxThreshold, lcon->getNoAdjEol());
       }
-    } else {
-      minRange = otherLow - shiftingLow - con->getMinStepLength() + 1;
-      if (isVertical) {
-        shifting->moveDelta(0, minRange);
-      } else {
-        shifting->moveDelta(minRange, 0);
-      }
-      if (hasMinStepViol(*shifting, *other, lNum)) {
-        shift = con->getMinStepLength() - 2;
-        if (isVertical) {
-          shifting->moveDelta(0, shift + 1);
-        } else {
-          shifting->moveDelta(shift + 1, 0);
-        }
-        if (hasMinStepViol(*shifting, *other, lNum)) {
-          shift = otherHigh - shiftingLow;
-        }
-      } else {
-        return;
+      maxD += maxThreshold;
+    }
+    maxD = std::min(maxD, maxSafeD);
+
+    std::set<int> intrinsic;
+    if (checkLef58) {
+      eval(static_cast<frCoord>(maxD + 1), true, &intrinsic);
+      if (intrinsic.size() >= lef58Cons.size()) {
+        continue;
       }
     }
+
+    // Preserve the legacy path's 1-DBU boundary padding.
+    const frCoord pad = checkLef58 ? 0 : 1;
+    std::int64_t runLo = -1;
+    std::set<int> viols;
+    for (std::int64_t d = 0; d <= maxD; ++d) {
+      bool hasViol = false;
+      if (checkLef58) {
+        eval(static_cast<frCoord>(d), true, &viols);
+        hasViol = std::ranges::any_of(
+            viols, [&](const int id) { return !intrinsic.contains(id); });
+      } else {
+        hasViol = eval(static_cast<frCoord>(d), false);
+      }
+      if (hasViol) {
+        if (runLo < 0) {
+          runLo = d;
+        }
+      } else if (runLo >= 0) {
+        forbiddenRanges.emplace_back(static_cast<frCoord>(runLo - pad),
+                                     static_cast<frCoord>(d - 1 + pad));
+        runLo = -1;
+      }
+    }
+    if (runLo >= 0) {
+      forbiddenRanges.emplace_back(static_cast<frCoord>(runLo - pad),
+                                   static_cast<frCoord>(maxD + pad));
+    }
   }
-  forbiddenRanges.emplace_back(minRange - 1, minRange + shift + 1);
 }
 
 // only partial support of GF14

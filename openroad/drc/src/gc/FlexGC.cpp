@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
 #include "db/gcObj/gcPin.h"
+#include "db/gcObj/gcShape.h"
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
@@ -26,6 +29,7 @@
 #include "frDesign.h"
 #include "gc/FlexGC_impl.h"
 #include "gc/GCOptions.h"
+#include "odb/geom.h"
 #include "utl/Logger.h"
 
 namespace drc {
@@ -343,6 +347,32 @@ int FlexGCWorker::main()
 void FlexGCWorker::checkMinStep(gcPin* pin)
 {
   impl_->checkMetalShape_minStep(pin);
+}
+
+std::set<int> FlexGCWorker::checkLef58MinStep(gcPin* pin)
+{
+  if (pin == nullptr || pin->getPolygon() == nullptr
+      || pin->getNet() == nullptr) {
+    return {};
+  }
+  gcNet* net = pin->getNet();
+  const frLayerNum layerNum = pin->getPolygon()->getLayerNum();
+  if (pin->getPolygonCorners().empty()) {
+    if (layerNum < 0
+        || std::cmp_greater_equal(layerNum, net->getPolygons(true).size())) {
+      return {};
+    }
+    std::map<frLayerNum, std::unordered_set<odb::Point>> fixed_corner_cache;
+    impl_->initNet_pins_polygonCorners_helper(net, pin, fixed_corner_cache);
+  }
+  impl_->checkMetalShape_lef58MinStep(pin);
+  std::set<int> rule_ids;
+  for (const auto& marker : getMarkers()) {
+    if (marker->getType() == RuleType::kLef58MinStep) {
+      rule_ids.insert(marker->getRuleId());
+    }
+  }
+  return rule_ids;
 }
 
 void FlexGCWorker::updateGCWorker()

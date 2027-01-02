@@ -69,6 +69,7 @@ class FlexGCWorker
   void updateDRNet(drNet* net);
   // used in rp_prep
   void checkMinStep(gcPin* pin);
+  std::set<int> checkLef58MinStep(gcPin* pin);
   void updateGCWorker();
 
  private:
