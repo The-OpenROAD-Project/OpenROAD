@@ -250,6 +250,18 @@ struct BitblastedOperation
     return OR(AND(sel, a), AND(!sel, b));
   }
 
+  // True if any shift-amount bit at or above `k` is set. Once
+  // 2^k * stride reaches the output width, any remaining bit saturates the
+  // shift; higher bits must be included instead of stopping at `k`.
+  Literal highAmountBits(BundleView amount, uint32_t k)
+  {
+    Literal high = import(amount[k]);
+    for (uint32_t j = k + 1; j < amount.width(); j++) {
+      high = OR(high, import(amount[j]));
+    }
+    return high;
+  }
+
   Literal CARRY(Literal a, Literal b, Literal c)
   {
     if (c.isAlways(true)) {
@@ -461,9 +473,10 @@ struct BitblastedOperation
         Literal bk = import(op->b()[k]);
         uint32_t shift = (1u << k) * op->stride();
         if (shift >= n) {
-          // If this bit is set, result is all zeros.
+          // If any remaining bit is set, result is all zeros.
+          Literal high = highAmountBits(op->b(), k);
           for (uint32_t i = 0; i < n; i++) {
-            cur[i] = AND(cur[i], !bk);
+            cur[i] = AND(cur[i], !high);
           }
           break;
         }
@@ -488,8 +501,9 @@ struct BitblastedOperation
         Literal bk = import(op->b()[k]);
         uint32_t shift = (1u << k) * op->stride();
         if (shift >= n) {
+          Literal high = highAmountBits(op->b(), k);
           for (uint32_t i = 0; i < n; i++) {
-            cur[i] = AND(cur[i], !bk);
+            cur[i] = AND(cur[i], !high);
           }
           break;
         }
@@ -515,9 +529,10 @@ struct BitblastedOperation
         Literal bk = import(op->b()[k]);
         uint32_t shift = (1u << k) * op->stride();
         if (shift >= n) {
-          // All bits become sign.
+          // All bits become sign if any remaining bit is set.
+          Literal high = highAmountBits(op->b(), k);
           for (uint32_t i = 0; i < n; i++) {
-            cur[i] = MUX(bk, sign, cur[i]);
+            cur[i] = MUX(high, sign, cur[i]);
           }
           break;
         }
@@ -544,8 +559,9 @@ struct BitblastedOperation
         Literal bk = import(op->b()[k]);
         uint32_t shift = (1u << k) * op->stride();
         if (shift >= n) {
+          Literal high = highAmountBits(op->b(), k);
           for (uint32_t i = 0; i < n; i++) {
-            cur[i] = AND(cur[i], !bk);
+            cur[i] = AND(cur[i], !high);
           }
           break;
         }

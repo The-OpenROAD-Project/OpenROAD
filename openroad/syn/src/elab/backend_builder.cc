@@ -399,19 +399,94 @@ ir::Value BackendGraphBuilder::Mux(ir::Value a, ir::Value b, ir::Net s)
   return fromBundle(graph().add<syn::Mux>(s.raw_, toBundle(b), toBundle(a)));
 }
 
+namespace {
+
+// Reverse the bit order: result[i] = b[b.width() - 1 - i].
+syn::Bundle reverseBits(const syn::Bundle& b)
+{
+  std::vector<syn::Net> nets;
+  nets.reserve(b.width());
+  for (uint32_t i = 0; i < b.width(); i++) {
+    nets.push_back(b[b.width() - 1 - i]);
+  }
+  return syn::Bundle::fromVec(std::move(nets));
+}
+
+// Implement the elab frontend Shift/Shiftx contract: shift `a` by `s`,
+// interpreting `s` as signed when `s_signed` is set (negative amounts shift
+// left), pad vacated bits with zero or undef (fill_x), and return the low
+// result_width bits.
+syn::Bundle shiftImpl(syn::Graph& g,
+                      syn::Bundle ab,
+                      syn::Bundle sb,
+                      bool s_signed,
+                      uint32_t result_width,
+                      bool fill_x)
+{
+  if (result_width == 0) {
+    return syn::Bundle();
+  }
+
+  const uint32_t pad_width = std::max(result_width, ab.width());
+  if (pad_width > ab.width()) {
+    ab = ab.concat(fill_x ? syn::Bundle::undef(pad_width - ab.width())
+                          : syn::Bundle::zero(pad_width - ab.width()));
+  }
+
+  auto shiftRight = [&](syn::Bundle input, syn::Bundle amount) {
+    if (fill_x) {
+      return syn::Bundle(
+          g.add<syn::XShr>(std::move(input), std::move(amount), 1));
+    }
+    return syn::Bundle(
+        g.add<syn::UShr>(std::move(input), std::move(amount), 1));
+  };
+
+  // Unsigned amount or a signed amount known to be non-negative.
+  if (!s_signed || sb.empty() || sb.msb() == syn::Net::zero()) {
+    return shiftRight(std::move(ab), std::move(sb)).slice(0, result_width);
+  }
+
+  // Signed amount. A negative amount -m shifts left by m, which equals a
+  // right shift of the bit-reversed input followed by a bit reversal.
+  const uint32_t amount_width = sb.width();
+  syn::Bundle inverted = g.add<syn::Not>(sb);
+  syn::Bundle magnitude
+      = syn::Bundle(g.add<syn::Adc>(inverted,
+                                    syn::Bundle::zero(amount_width),
+                                    syn::Net::one()))
+            .slice(0, amount_width);
+
+  auto shiftLeft = [&](const syn::Bundle& input,
+                       const syn::Bundle& amount) -> syn::Bundle {
+    return reverseBits(shiftRight(reverseBits(input), amount))
+        .slice(0, result_width);
+  };
+
+  if (sb.msb() == syn::Net::one()) {
+    // Signed amount known to be negative.
+    return shiftLeft(ab, magnitude);
+  }
+
+  // Signed amount with a dynamic sign bit: mux the left and right shift.
+  syn::Bundle left = shiftLeft(ab, magnitude);
+  syn::Bundle right = shiftRight(ab, sb).slice(0, result_width);
+  return syn::Bundle(g.add<syn::Mux>(sb.msb(), left, right));
+}
+
+}  // namespace
+
 ir::Value BackendGraphBuilder::Shift(ir::Value a,
                                      ir::Value s,
                                      bool s_signed,
                                      uint64_t result_width)
 {
-  (void) s_signed;
-  auto& g = graph();
-  auto ab = toBundle(a);
-  auto sb = toBundle(s);
-  // Use right shift (UShr) for positive shift amounts
-  ab = ab.zeroExtend(std::max((uint32_t) result_width, ab.width()));
-  syn::Bundle result = g.add<syn::UShr>(ab, sb, 1);
-  return fromBundle(result.slice(0, result_width));
+  return fromBundle(shiftImpl(graph(),
+                              toBundle(a),
+                              toBundle(s),
+                              s_signed,
+                              static_cast<uint32_t>(result_width),
+                              /* fill_x= */ false));
 }
 
 ir::Value BackendGraphBuilder::Shiftx(ir::Value a,
@@ -419,13 +494,12 @@ ir::Value BackendGraphBuilder::Shiftx(ir::Value a,
                                       bool s_signed,
                                       uint64_t result_width)
 {
-  (void) s_signed;
-  auto& g = graph();
-  auto ab = toBundle(a);
-  auto sb = toBundle(s);
-  ab = ab.zeroExtend(std::max((uint32_t) result_width, ab.width()));
-  syn::Bundle result = g.add<syn::XShr>(ab, sb, 1);
-  return fromBundle(result.slice(0, result_width));
+  return fromBundle(shiftImpl(graph(),
+                              toBundle(a),
+                              toBundle(s),
+                              s_signed,
+                              static_cast<uint32_t>(result_width),
+                              /* fill_x= */ true));
 }
 
 ir::Value BackendGraphBuilder::Demux(ir::Value a, ir::Value s)
