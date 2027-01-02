@@ -206,6 +206,9 @@ frCoord getMinEol(const frLayer* layer, const frCoord minWidth)
     }
   }
   for (const auto con : layer->getLef58SpacingEndOfLineConstraints()) {
+    if (con->hasExactWidth() && con->getEolWidth() != minWidth) {
+      continue;
+    }
     eol = std::min(eol, con->getEolWidth());
   }
   for (const auto con : layer->getLef58EolKeepOutConstraints()) {
@@ -223,6 +226,7 @@ frCoord getMinEol(const frLayer* layer, const frCoord minWidth)
 }
 
 void FlexRP::prep_eolForbiddenLen_helper(const frLayer* layer,
+                                         const frCoord minWidth,
                                          const frCoord eolWidth,
                                          frCoord& eolSpace,
                                          frCoord& eolWithin)
@@ -236,7 +240,9 @@ void FlexRP::prep_eolForbiddenLen_helper(const frLayer* layer,
     }
   }
   for (const auto con : layer->getLef58SpacingEndOfLineConstraints()) {
-    if (eolWidth < con->getEolWidth()) {
+    const bool matches = con->hasExactWidth() ? minWidth == con->getEolWidth()
+                                              : eolWidth < con->getEolWidth();
+    if (matches) {
       eolSpace = std::max(eolSpace, con->getEolSpace());
       if (con->hasWithinConstraint()) {
         const auto withinCon = con->getWithinConstraint();
@@ -276,7 +282,8 @@ void FlexRP::prep_eolForbiddenLen()
     frCoord eolSpace = 0;
     frCoord eolWithin = 0;
     frCoord eolWidth = getMinEol(layer, layer->getWidth());
-    prep_eolForbiddenLen_helper(layer, eolWidth, eolSpace, eolWithin);
+    prep_eolForbiddenLen_helper(
+        layer, layer->getWidth(), eolWidth, eolSpace, eolWithin);
     layer->setDrEolSpacingConstraint(eolWidth, eolSpace, eolWithin);
   }
   for (const auto& ndr : tech_->getNondefaultRules()) {
@@ -293,7 +300,8 @@ void FlexRP::prep_eolForbiddenLen()
       frCoord eolSpace = 0;
       frCoord eolWithin = 0;
       frCoord eolWidth = getMinEol(layer, minWidth);
-      prep_eolForbiddenLen_helper(layer, eolWidth, eolSpace, eolWithin);
+      prep_eolForbiddenLen_helper(
+          layer, minWidth, eolWidth, eolSpace, eolWithin);
       drEolSpacingConstraint drCon(eolWidth, eolSpace, eolWithin);
       ndr->setDrEolConstraint(drCon, z);
     }

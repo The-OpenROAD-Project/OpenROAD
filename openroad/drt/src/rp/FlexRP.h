@@ -48,6 +48,7 @@ class FlexRP
                                         bool isCurrDirX);
   void prep_lineForbiddenLen();
   void prep_eolForbiddenLen_helper(const frLayer* layer,
+                                   frCoord minWidth,
                                    frCoord eolWidth,
                                    frCoord& eolSpace,
                                    frCoord& eolWithin);
