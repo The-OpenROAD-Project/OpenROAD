@@ -99,13 +99,19 @@ class SimulatedAnnealingCore
 
   struct Result
   {
+    struct Shape
+    {
+      int width{0};
+      int height{0};
+    };
+
     bool empty() const { return sequence_pair.pos_sequence.empty(); }
 
     float cost{std::numeric_limits<float>::max()};
     SequencePair sequence_pair;
     // [Only for SoftMacro] The same sequence pair can represent different
     // floorplan arrangements depending on the macros' shapes.
-    std::map<int, int> macro_id_to_width;
+    std::map<int, Shape> macro_id_to_shape;
   };
 
   void fastSA();

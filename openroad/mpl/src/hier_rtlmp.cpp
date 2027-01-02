@@ -616,9 +616,16 @@ void HierRTLMP::calculateMacroTilings(Cluster* cluster)
   TilingList tilings = generateTilingsForMacroCluster(
       macro_width, macro_height, number_of_macros);
 
-  if (tilings.empty()) {
-    tilings = generateTilingsForMacroCluster(
-        macro_width, macro_height, number_of_macros + 1);
+  // Prime counts (or tight outlines) can leave at most two tilings (e.g. 1xn
+  // and nx1). Also include 2D tilings of n+1 for less extreme aspect ratios.
+  if (number_of_macros > 2 && tilings.size() <= 2) {
+    for (const Tiling& tiling : generateTilingsForMacroCluster(
+             macro_width, macro_height, number_of_macros + 1)) {
+      // Skip 1x(n+1) and (n+1)x1 since 1xn and nx1 are strictly smaller.
+      if (tiling.width() > macro_width && tiling.height() > macro_height) {
+        tilings.push_back(tiling);
+      }
+    }
   }
 
   if (tilings.empty()) {

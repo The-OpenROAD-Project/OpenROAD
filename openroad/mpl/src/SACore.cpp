@@ -585,7 +585,10 @@ void SimulatedAnnealingCore<T>::updateBestResult(const float cost)
   if constexpr (std::is_same_v<T, SoftMacro>) {
     for (const int macro_id : pos_seq_) {
       SoftMacro& macro = macros_[macro_id];
-      best_result_.macro_id_to_width[macro_id] = macro.getWidth();
+      best_result_.macro_id_to_shape[macro_id] = {
+          .width = macro.getWidth(),
+          .height = macro.getHeight(),
+      };
     }
   }
 
@@ -601,14 +604,12 @@ void SimulatedAnnealingCore<T>::useBestResult()
   if constexpr (std::is_same_v<T, SoftMacro>) {
     for (const int macro_id : pos_seq_) {
       SoftMacro& macro = macros_[macro_id];
-      const int valid_result_width
-          = best_result_.macro_id_to_width.at(macro_id);
+      const auto& shape = best_result_.macro_id_to_shape.at(macro_id);
 
       if (macro.isMacroCluster()) {
-        const int valid_result_height = macro.getArea() / valid_result_width;
-        macro.setShapeF(valid_result_width, valid_result_height);
+        macro.setShapeF(shape.width, shape.height);
       } else {
-        macro.setWidth(valid_result_width);
+        macro.setWidth(shape.width);
       }
     }
   }
