@@ -23,6 +23,7 @@
 #include "db_sta/dbNetwork.hh"
 #include "debug_gui.h"
 #include "est/EstimateParasitics.h"
+#include "fmt/format.h"
 #include "ir_network.h"
 #include "ir_short.h"
 #include "node.h"
@@ -3008,9 +3009,15 @@ void IRSolver::writeSpiceFile(GeneratedSourceType source_type,
           << conn->getNode1()->getName() << " R=" << resistance << '\n';
   }
 
+  SourceNodes src_nodes;
+  const Voltage src_voltage = generateSourceNodes(
+      source_type, voltage_source_file, corner, src_nodes);
+
   // Add current sinks
   spice << '\n';
   spice << "* Sinks" << '\n';
+  // Loads draw current from a power net and return it to a ground net
+  const double sink_sign = src_voltage == 0.0 ? -1.0 : 1.0;
   const auto& currents = currents_.at(corner);
   std::size_t current_number = 0;
   for (const auto& node : network_->getITermNodes()) {
@@ -3028,7 +3035,7 @@ void IRSolver::writeSpiceFile(GeneratedSourceType source_type,
     spice << "* Sink for " << node->getITerm()->getName() << '\n';
 
     const std::string current_name = fmt::format("I{}", current_number++);
-    const std::string node_current = fmt::format("{:.3e}", current);
+    const std::string node_current = fmt::format("{:.3e}", sink_sign * current);
 
     spice << current_name << " " << node->getName() << " 0 DC " << node_current
           << '\n';
@@ -3037,17 +3044,23 @@ void IRSolver::writeSpiceFile(GeneratedSourceType source_type,
   // Add sources
   spice << '\n';
   spice << "* Sources\n";
-  SourceNodes src_nodes;
-  const Voltage src_voltage = generateSourceNodes(
-      source_type, voltage_source_file, corner, src_nodes);
-
+  const double src_resistance = generated_source_settings_.resistance;
   std::size_t volt_number = 0;
   for (const auto& src_node : src_nodes) {
     auto* node = src_node->getSource();
     const std::string volt_name = fmt::format("V{}", volt_number++);
     const std::string node_voltage = fmt::format("{:.6f}", src_voltage);
 
-    spice << volt_name << " " << node->getName() << " 0 DC " << node_voltage
+    std::string source_name = node->getName();
+    if (src_resistance > 0) {
+      source_name = src_node->getName();
+      spice << fmt::format("R{} {} {} R={:.6e}\n",
+                           res_num++,
+                           node->getName(),
+                           source_name,
+                           src_resistance);
+    }
+    spice << volt_name << " " << source_name << " 0 DC " << node_voltage
           << '\n';
   }
 

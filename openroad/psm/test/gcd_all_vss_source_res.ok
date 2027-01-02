@@ -17,3 +17,10 @@ Average IR drop  : 2.78e-03 V
 Worstcase IR drop: 2.99e-03 V
 Percentage drop  : 0.27 %
 ######################################
+[INFO PSM-0015] Reading location of sources from: Vsrc_gcd_vss.loc.
+R3371 Node_metal7_60140_66230 SourceNode_metal7_60140_66230 R=1.000000e+02
+V0 SourceNode_metal7_60140_66230 0 DC 0.000000
+R3372 Node_metal7_76140_66230 SourceNode_metal7_76140_66230 R=1.000000e+02
+V1 SourceNode_metal7_76140_66230 0 DC 0.000000
+R3373 Node_metal7_92140_66230 SourceNode_metal7_92140_66230 R=1.000000e+02
+V2 SourceNode_metal7_92140_66230 0 DC 0.000000
