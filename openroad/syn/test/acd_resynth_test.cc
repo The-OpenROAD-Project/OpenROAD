@@ -172,5 +172,92 @@ TEST_F(AcdResynth, AGateReadByATwoOutputGateThatStaysKeepsItsNetDriven)
   expectOneDriverOnEachLoadedNet();
 }
 
+// Two instances of a chain of gates, and gates in the top module after them.
+// With hierarchy the gates that replace a cone are made in the module of the
+// cone, under the path of that module, and no module port changes.  Output t
+// of a chain is a net inside the chain that nothing outside reads, and it
+// keeps its driver.
+TEST_F(AcdResynth, KeepsEachRewriteInItsModuleWithHierarchy)
+{
+  readDesign("acd_resynth_hier.v",
+             "acd_resynth_hier",
+             /*hierarchy=*/true,
+             /*clock_period=*/0.2);
+  resynthesize();
+
+  EXPECT_NO_THROW(db_network_->checkAxioms());
+
+  int new_gates_in_chains = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    const std::string name = inst->getName();
+    const odb::dbModInst* mod_inst = inst->getModule()->getModInst();
+    if (mod_inst == nullptr) {
+      EXPECT_EQ(name.find('/'), std::string::npos) << name;
+      continue;
+    }
+    const std::string path = mod_inst->getHierarchicalName() + "/";
+    EXPECT_TRUE(name.starts_with(path)) << name << " in " << path;
+    // The chains came with gates g1 to g5.
+    if (name.starts_with(path) && name[path.size()] != 'g') {
+      new_gates_in_chains++;
+    }
+  }
+  EXPECT_GT(new_gates_in_chains, 0);
+
+  for (const char* chain : {"u1", "u2"}) {
+    odb::dbModule* module = block_->findModInst(chain)->getMaster();
+    EXPECT_EQ(module->getModBTerms().size(), 8) << chain;
+    const odb::dbModNet* tap = module->findModBTerm("t")->getModNet();
+    ASSERT_NE(tap, nullptr) << chain;
+    int tap_drivers = 0;
+    for (const odb::dbITerm* iterm : tap->getITerms()) {
+      if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+        tap_drivers++;
+      }
+    }
+    EXPECT_EQ(tap_drivers, 1) << chain;
+  }
+
+  // A net inside a replaced cone does not outlive its pins.
+  for (odb::dbNet* net : block_->getNets()) {
+    EXPECT_FALSE(net->getITerms().empty() && net->getBTerms().empty())
+        << net->getName();
+  }
+}
+
+// Output y of the module is wired back to its input fb outside the module,
+// so the net has two hierarchical nets in the module, and the gate that
+// drives it anew is on the one of the output.  A net inside the chain goes
+// to an input of a module instance that nothing reads, and stays driven.
+TEST_F(AcdResynth, ANewDriverTakesTheHierarchicalNetOfTheOldOne)
+{
+  readDesign("acd_resynth_hier_loop.v",
+             "acd_resynth_hier_loop",
+             /*hierarchy=*/true,
+             /*clock_period=*/0.2);
+  resynthesize();
+
+  EXPECT_NO_THROW(db_network_->checkAxioms());
+  const odb::dbModule* module = block_->findModInst("u1")->getMaster();
+  EXPECT_EQ(module->findDbInst("g5"), nullptr);
+
+  const auto drivers = [](const odb::dbModNet* mod_net) {
+    int drivers = 0;
+    for (const odb::dbITerm* iterm : mod_net->getITerms()) {
+      if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+        drivers++;
+      }
+    }
+    return drivers;
+  };
+  EXPECT_EQ(drivers(module->findModBTerm("y")->getModNet()), 1);
+  EXPECT_EQ(drivers(module->findModBTerm("z")->getModNet()), 1);
+  EXPECT_EQ(drivers(module->findModBTerm("fb")->getModNet()), 0);
+  const odb::dbModInst* unread = block_->findModInst("u1/s");
+  ASSERT_NE(unread, nullptr);
+  EXPECT_EQ(drivers(unread->findModITerm("i")->getModNet()), 1);
+  expectOneDriverOnEachLoadedNet();
+}
+
 }  // namespace
 }  // namespace syn

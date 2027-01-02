@@ -193,7 +193,22 @@ int Resynthesis::nusers(const sta::Pin* pin)
   // level ports count: a value escaping through one is a user like any other.
   const int npins = net->getITerms().size() + net->getBTerms().size();
   assert(npins >= 1);
-  return npins - 1;
+  int users = npins - 1;
+  // With hierarchy, a value that leaves the module of its driver through a
+  // port, or enters a module instance, has a user there even when nothing
+  // reads it: the module keeps driving each of its ports.
+  if (!db_network_->hasHierarchy()) {
+    return users;
+  }
+  if (const odb::dbITerm* driver = asDriverITerm(pin)) {
+    const odb::dbModNet* mod_net = driver->getModNet();
+    if (mod_net != nullptr
+        && (!mod_net->getModBTerms().empty()
+            || !mod_net->getModITerms().empty())) {
+      users++;
+    }
+  }
+  return users;
 }
 
 odb::dbITerm* Resynthesis::asDriverITerm(const sta::Pin* pin)
@@ -467,6 +482,47 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         = db_network_->flatNet(s.original.nodes[orig_node].driver_pin);
   }
 
+  // With hierarchy the gates of the cone are in one module, and the
+  // replacement goes there too.
+  odb::dbModule* module = nullptr;
+  sta::Instance* parent = db_network_->topInstance();
+  if (db_network_->hasHierarchy()) {
+    module = asDriverITerm(s.original.nodes.front().driver_pin)
+                 ->getInst()
+                 ->getModule();
+    if (odb::dbModInst* mod_inst = module->getModInst()) {
+      parent = db_network_->dbToSta(mod_inst);
+    }
+  }
+
+  // The hierarchical nets of the pins of the cone, by flat net.  A new pin
+  // takes the one of a pin that it replaces: a net has two in the module
+  // when an output of the module is wired back to one of its inputs.
+  std::unordered_map<odb::dbNet*, odb::dbModNet*> driver_mod_nets;
+  std::unordered_map<odb::dbNet*, odb::dbModNet*> load_mod_nets;
+  for (const GateNode& node : s.original.nodes) {
+    odb::dbITerm* driver = asDriverITerm(node.driver_pin);
+    if (driver->getModNet() != nullptr) {
+      driver_mod_nets[driver->getNet()] = driver->getModNet();
+    }
+    for (odb::dbITerm* input : driver->getInst()->getITerms()) {
+      if (isSignalInput(input) && input->getModNet() != nullptr) {
+        load_mod_nets.emplace(input->getNet(), input->getModNet());
+      }
+    }
+  }
+  const auto connect
+      = [](odb::dbITerm* pin,
+           odb::dbNet* net,
+           const std::unordered_map<odb::dbNet*, odb::dbModNet*>& mod_nets) {
+          const auto replaced = mod_nets.find(net);
+          if (replaced == mod_nets.end()) {
+            pin->connect(net);
+          } else {
+            pin->connect(net, replaced->second);
+          }
+        };
+
   const odb::dbNameUniquifyType unique(odb::dbNameUniquifyType::ALWAYS);
   std::vector<odb::dbNet*> node_net(s.replacement.nodes.size(), nullptr);
   for (size_t ni = 0; ni < s.replacement.nodes.size(); ni++) {
@@ -478,14 +534,16 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
     // object: a bare enum value converts to the `physical_only` bool of the
     // plain create() and picks that overload instead.
     odb::dbInst* inst = odb::dbInst::create(
-        block, db_network_->staToDb(cell), "remap", unique);
+        block, db_network_->staToDb(cell), "remap", unique, module);
 
     auto it = taken_over.find((int) ni);
-    node_net[ni] = it != taken_over.end()
-                       ? it->second
-                       : odb::dbNet::create(block, "remap_net", unique);
-    inst->getITerm(db_network_->staToDb(node.driver_port))
-        ->connect(node_net[ni]);
+    node_net[ni]
+        = it != taken_over.end()
+              ? it->second
+              : db_network_->flatNet(db_network_->makeNet("remap_net", parent));
+    connect(inst->getITerm(db_network_->staToDb(node.driver_port)),
+            node_net[ni],
+            driver_mod_nets);
 
     // Fanins go back on in the same walk over the cell's liberty ports they
     // were read off of, which is the order they are held in.
@@ -497,8 +555,9 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         continue;
       }
       const auto& [is_pi, idx] = node.fanins[fi++];
-      inst->getITerm(db_network_->staToDb(port))
-          ->connect(is_pi ? leaf_nets[idx] : node_net[idx]);
+      connect(inst->getITerm(db_network_->staToDb(port)),
+              is_pi ? leaf_nets[idx] : node_net[idx],
+              load_mod_nets);
     }
   }
 
@@ -541,9 +600,13 @@ void Resynthesis::commit()
   // the pin has to still be there to say which net it meant.
   std::vector<odb::dbInst*> doomed;
   std::unordered_set<odb::dbInst*> seen;
+  std::vector<odb::dbNet*> driven_nets;
   for (const sta::Pin* p : obsoleted) {
     odb::dbITerm* driver = asDriverITerm(p);
     odb::dbInst* inst = driver->getInst();
+    if (odb::dbNet* net = driver->getNet()) {
+      driven_nets.push_back(net);
+    }
 
     bool all_spoken_for = true;
     for (odb::dbITerm* pin : inst->getITerms()) {
@@ -569,6 +632,13 @@ void Resynthesis::commit()
     odb::dbInst::destroy(inst);
   }
 
+  // A net inside a replaced cone that no new gate took over has no pins left
+  for (odb::dbNet* net : driven_nets) {
+    if (net->getITerms().empty() && net->getBTerms().empty()) {
+      odb::dbNet::destroy(net);
+    }
+  }
+
   // `dbStaCbk` picks the creates, connects and destroys up off odb, so the
   // timing graph and the driver cache come along on their own.
   logger_->info(utl::SYN,
@@ -590,6 +660,14 @@ bool Resynthesis::expandableDriver(odb::dbITerm* driver)
 
   // Is don't touch
   if (instance->isDoNotTouch()) {
+    return false;
+  }
+
+  // With hierarchy a cone stays in the module of its head.  The gates that
+  // replace it are made in that module, and no module port changes.
+  if (db_network_->hasHierarchy()
+      && instance->getModule()
+             != asDriverITerm(head_)->getInst()->getModule()) {
     return false;
   }
 

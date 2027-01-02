@@ -73,7 +73,8 @@ class Resynthesis : public sta::dbStaState
   void reportStats();
 
  private:
-  // Number of pins loading the net driven by `pin`.
+  // Number of pins loading the net driven by `pin`.  With hierarchy, a net
+  // that is on a module port or a pin of a module instance counts one more.
   int nusers(const sta::Pin* pin);
 
   // View `pin` as an instance output, or null if it is a top-level port.
