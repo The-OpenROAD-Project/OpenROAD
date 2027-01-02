@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2027-2027, The OpenROAD Authors
+// Copyright (c) 2027, The OpenROAD Authors
 
 // The netlist that restructure leaves behind in a design with hierarchy.
 
