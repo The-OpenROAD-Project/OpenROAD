@@ -799,6 +799,40 @@ TEST_F(ModuleFixture, RemoveUnusedPortsKeepsBusElements)
                   "used", "bus", "bus[1]", "bus[0]", "feed_in", "feed_out"));
 }
 
+// The net outside a removed port stays when it still has a pin, and is
+// removed when the port was its only connection.
+TEST_F(ModuleFixture, RemoveUnusedPortsKeepsNetWithPins)
+{
+  dbModule* top = block_->getTopModule();
+  dbModule* child = dbModule::create(block_, "child");
+  dbModInst* child_inst = dbModInst::create(top, child, "u");
+  ASSERT_NE(child_inst, nullptr);
+
+  auto make_pin = [&](const char* name) {
+    dbModBTerm* port = dbModBTerm::create(child, name);
+    port->setIoType(dbIoType::INPUT);
+    return dbModITerm::create(child_inst, name, port);
+  };
+  dbModITerm* beside_a_pin = make_pin("beside_a_pin");
+  dbModITerm* alone = make_pin("alone");
+
+  dbInst* cell = dbInst::create(block_, lib_->findMaster("and2"), "cell");
+  dbITerm* cell_pin = cell->findITerm("a");
+  dbModNet* net_with_pin = dbModNet::create(top, "net_with_pin");
+  cell_pin->connect(net_with_pin);
+  beside_a_pin->connect(net_with_pin);
+  dbModNet* net_of_port_only = dbModNet::create(top, "net_of_port_only");
+  alone->connect(net_of_port_only);
+
+  child_inst->removeUnusedPortsAndPins();
+
+  EXPECT_TRUE(child_inst->getModITerms().empty());
+  EXPECT_TRUE(child->getModBTerms().empty());
+  EXPECT_EQ(top->getModNet("net_with_pin"), net_with_pin);
+  EXPECT_EQ(cell_pin->getModNet(), net_with_pin);
+  EXPECT_EQ(top->getModNet("net_of_port_only"), nullptr);
+}
+
 class DetailedFixture : public SimpleDbFixture
 {
  protected:

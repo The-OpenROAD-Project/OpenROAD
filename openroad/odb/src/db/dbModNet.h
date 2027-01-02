@@ -53,9 +53,10 @@ class _dbModNet : public _dbObject
   // Called when the last leaf pin, a module pin, or a port has left this
   // hierarchical net, or a module pin that tied it to another net is gone.
   // A net with a leaf pin keeps its flat net, and so does a net that module
-  // pins tie to one with a leaf pin on the same flat net.  Any other net is
-  // left with no flat net, together with the nets that hold their flat net
-  // through it.
+  // pins tie to one with a leaf pin on the same flat net.  A net with no pin
+  // of any kind keeps a flat net that has no pin either, as when it was
+  // created for that flat net.  Any other net is left with no flat net,
+  // together with the nets that hold their flat net through it.
   void dropNetIfDetached();
 
   bool hasLeafPin() const { return iterms_ != 0 || bterms_ != 0; }

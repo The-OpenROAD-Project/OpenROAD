@@ -240,6 +240,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "lef_obs45_triangle",
     "read_3dbv_fail",
     "read_3dbx_fail",
     "read_def_virtual_invalid",

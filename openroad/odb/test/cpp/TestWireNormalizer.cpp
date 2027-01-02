@@ -7,12 +7,15 @@
 #include <string>
 #include <vector>
 
+#include "boost/polygon/polygon.hpp"
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbShape.h"
 #include "odb/dbTypes.h"
 #include "odb/dbWireCodec.h"
 #include "odb/geom.h"
+#include "odb/geom_boost.h"  // IWYU pragma: keep
 #include "odb/normalizeWireConnectivity.h"
 #include "tst/fixture.h"
 
@@ -324,6 +327,48 @@ class TestWireNormalizer : public tst::Fixture
     return markers;
   }
 
+  // The metal of the wire's segments, which are all on one layer.
+  boost::polygon::polygon_90_set_data<int> segmentMetal(dbWire* wire)
+  {
+    boost::polygon::polygon_90_set_data<int> metal;
+    dbWireShapeItr shapes;
+    dbShape shape;
+    for (shapes.begin(wire); shapes.next(shape);) {
+      if (!shape.isVia()) {
+        metal.insert(shape.getBox());
+      }
+    }
+    return metal;
+  }
+
+  // The parts that the wire's segments cover and the given metal does not,
+  // or the other way around.
+  std::vector<Rect> segmentMetalDifference(
+      dbWire* wire,
+      const boost::polygon::polygon_90_set_data<int>& metal)
+  {
+    using boost::polygon::operators::operator^=;
+    boost::polygon::polygon_90_set_data<int> changed = segmentMetal(wire);
+    changed ^= metal;
+    std::vector<Rect> difference;
+    changed.get_rectangles(difference);
+    return difference;
+  }
+
+  // The shape that the wire gives for a segment's id is the segment.
+  void testSegmentsById()
+  {
+    dbWireShapeItr shapes;
+    dbShape shape;
+    for (shapes.begin(wire_); shapes.next(shape);) {
+      if (!shape.isVia()) {
+        dbShape by_id;
+        wire_->getShape(shapes.getShapeId(), by_id);
+        EXPECT_EQ(by_id.getBox(), shape.getBox());
+      }
+    }
+  }
+
   void testNormalizedConnectivity()
   {
     EXPECT_TRUE(wire_->hasNormalizedConnectivity());
@@ -471,6 +516,104 @@ TEST_F(TestWireNormalizer, PatchOnALayerWithoutWireIsAnError)
   appendPatch("metal3", via_at, {-100, -35, 100, 35});
 
   EXPECT_THROW(normalizeWireConnectivity(&logger_, block_), std::runtime_error);
+}
+
+// The detailed router writes the two segments of a corner on two paths,
+// each with its own extension there. Joined into one path, each segment
+// keeps its own.
+TEST_F(TestWireNormalizer, SegmentsKeepTheirExtensionsAtACorner)
+{
+  buildDriverReceiverNet();
+  int driver_x, driver_y, receiver_x, receiver_y;
+  block_->findInst("driver")->findITerm("ZN")->getAvgXY(&driver_x, &driver_y);
+  block_->findInst("receiver")
+      ->findITerm("A")
+      ->getAvgXY(&receiver_x, &receiver_y);
+  const int turn_x = (driver_x + receiver_x) / 2;
+  const int top_y = driver_y + 8000;
+  const int mid_y = driver_y + 4000;
+
+  dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  wire_ = dbWire::create(net_);
+  dbWireEncoder encoder;
+  encoder.begin(wire_);
+  // No extension where the segment arrives, the default where one leaves.
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.addPoint(driver_x, top_y, /*ext=*/0);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, top_y);
+  encoder.addPoint(turn_x, top_y);
+  // The default where the segment arrives, none where one leaves.
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(turn_x, top_y, /*ext=*/0);
+  encoder.addPoint(turn_x, mid_y, /*ext=*/200);
+  // One extension where the segment arrives, another where one leaves.
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(turn_x, mid_y, /*ext=*/10);
+  encoder.addPoint(receiver_x, mid_y);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(receiver_x, mid_y);
+  encoder.addPoint(receiver_x, receiver_y);
+  encoder.end();
+  const boost::polygon::polygon_90_set_data<int> routed = segmentMetal(wire_);
+
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+
+  // Normalizing the normalized wire keeps the metal too.
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+}
+
+// A path that holds only a zero-length segment cannot repeat its point with
+// an extension, so the segment that leaves it with one starts a branch there.
+TEST_F(TestWireNormalizer, ExtensionAfterAZeroLengthSegmentStartsABranch)
+{
+  buildDriverReceiverNet();
+  int driver_x, driver_y, receiver_x, receiver_y;
+  block_->findInst("driver")->findITerm("ZN")->getAvgXY(&driver_x, &driver_y);
+  block_->findInst("receiver")
+      ->findITerm("A")
+      ->getAvgXY(&receiver_x, &receiver_y);
+  const int top_y = driver_y + 8000;
+
+  dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  wire_ = dbWire::create(net_);
+  dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y, /*ext=*/0);
+  encoder.addPoint(driver_x, top_y);
+  encoder.addPoint(receiver_x, top_y);
+  encoder.addPoint(receiver_x, receiver_y);
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.addPoint(driver_x, driver_y);
+  encoder.end();
+  const boost::polygon::polygon_90_set_data<int> routed = segmentMetal(wire_);
+
+  normalizeWireConnectivity(&logger_, block_);
+  testNormalizedConnectivity();
+  EXPECT_EQ(segmentMetalDifference(wire_, routed), std::vector<Rect>());
+  testSegmentsById();
+
+  dbWireDecoder decoder;
+  decoder.begin(wire_);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::PATH);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::POINT);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::ITERM);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::POINT);
+  EXPECT_EQ(decoder.next(), dbWireDecoder::JUNCTION);
+  ASSERT_EQ(decoder.next(), dbWireDecoder::POINT_EXT);
+  int x, y, ext;
+  decoder.getPoint(x, y, ext);
+  EXPECT_EQ(Point(x, y), Point(driver_x, driver_y));
+  EXPECT_EQ(ext, 0);
 }
 
 // One short at each pin; together with the path edges they close one loop.

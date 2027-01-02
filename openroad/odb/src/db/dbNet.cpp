@@ -2090,6 +2090,14 @@ void dbNet::destroy(dbNet* net)
         utl::ODB, 364, "Attempt to destroy dont_touch net {}", net_impl->name_);
   }
 
+  // The hierarchical nets of this net, found before its pins leave them.
+  boost::container::small_vector<_dbModNet*, 16> modnets;
+  for (uint32_t id = net_impl->modnets_; id != 0;) {
+    _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+    modnets.push_back(modnet);
+    id = modnet->next_net_modnet_;
+  }
+
   dbSet<dbITerm> iterms = net->getITerms();
   dbSet<dbITerm>::iterator iitr = iterms.begin();
 
@@ -2104,7 +2112,13 @@ void dbNet::destroy(dbNet* net)
     bitr = dbBTerm::destroy(bitr);
   }
 
-  // The hierarchical nets of this net are left with no flat net.
+  // A hierarchical net that is left with no pin of any kind goes with this
+  // net.  The others are left with no flat net.
+  for (_dbModNet* modnet : modnets) {
+    if (pub(modnet)->connectionCount() == 0) {
+      dbModNet::destroy(pub(modnet));
+    }
+  }
   while (net_impl->modnets_ != 0) {
     block->modnet_tbl_->getPtr(net_impl->modnets_)->setNet(nullptr);
   }
@@ -2216,8 +2230,9 @@ void dbNet::mergeNet(dbNet* in_net)
   dbSet<dbITerm> iterms_set = in_net->getITerms();
   boost::container::small_vector<dbITerm*, 16> iterms(iterms_set.begin(),
                                                       iterms_set.end());
+  // The pins stay on their hierarchical nets, which step 2 moves.
   for (dbITerm* iterm : iterms) {
-    iterm->connect(this);
+    impl(iterm)->connectNetOnly(net);
   }
 
   // Create vector for safe iteration.
@@ -2225,7 +2240,7 @@ void dbNet::mergeNet(dbNet* in_net)
   boost::container::small_vector<dbBTerm*, 16> bterms(bterms_set.begin(),
                                                       bterms_set.end());
   for (dbBTerm* bterm : bterms) {
-    bterm->connect(this);
+    impl(bterm)->connectNetOnly(net);
   }
 
   // 2. The hierarchical nets of in_net become those of this net.
@@ -2409,6 +2424,29 @@ bool dbNet::findRelatedModNets(odb::PtrSet<dbModNet>& modnet_set) const
   return !modnet_set.empty();
 }
 
+_dbModNet* _dbNet::modNetForPin(const uint32_t module,
+                                const uint32_t pin_modnet) const
+{
+  const _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (pin_modnet != 0) {
+    _dbModNet* current = block->modnet_tbl_->getPtr(pin_modnet);
+    if (current->net_ == 0 || current->net_ == getOID()) {
+      return current;
+    }
+  }
+  // The list is newest first.  The oldest is taken so that the choice does
+  // not depend on which hierarchical net was edited last.
+  _dbModNet* found = nullptr;
+  for (uint32_t id = modnets_; id != 0;) {
+    _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
+    if (modnet->parent_ == module) {
+      found = modnet;
+    }
+    id = modnet->next_net_modnet_;
+  }
+  return found;
+}
+
 void _dbNet::claimRelatedModNets()
 {
   odb::PtrSet<dbModNet> modnets;
@@ -2575,13 +2613,17 @@ void dbNet::checkSanityModNetConsistency() const
   findRelatedModNets(related_modnets);
 
   // Each dbModNet that stores this net is one of the related dbModNets.  The
-  // related dbModNets of a supply net are not looked for.
+  // related dbModNets of a supply net are not looked for.  A net with no pin
+  // has none, and keeps a dbModNet with no pin of any kind until a pin is
+  // connected.
   if (!getSigType().isSupply()) {
     const _dbBlock* block
         = static_cast<const _dbBlock*>(impl(this)->getOwner());
+    const bool has_pin = !getITerms().empty() || !getBTerms().empty();
     for (uint32_t id = impl(this)->modnets_; id != 0;) {
       _dbModNet* modnet = block->modnet_tbl_->getPtr(id);
-      if (!related_modnets.contains(pub(modnet))) {
+      const bool both_pinless = !has_pin && pub(modnet)->connectionCount() == 0;
+      if (!both_pinless && !related_modnets.contains(pub(modnet))) {
         issued_warning = true;
         logger->warn(utl::ODB,
                      579,
@@ -2595,50 +2637,26 @@ void dbNet::checkSanityModNetConsistency() const
   }
 
   if (related_modnets.empty()) {
-    // 1.0. A net with no dbModNet has to keep its pins in one module.  The
-    // hierarchical netlist has no port for it, so there a pin in another
-    // module is not connected to the rest.  Supply nets are connected
-    // globally and are exempt.
-    if (getSigType().isSupply()) {
+    // 1.0. In a design with hierarchy a net with pins has a dbModNet.  The
+    // hierarchical netlist does not have the net otherwise.  Supply nets are
+    // connected globally and are exempt.
+    if (getSigType().isSupply() || !getDb()->hasHierarchy()) {
       return;
     }
-    dbModule* top_module = getBlock()->getTopModule();
-    dbModule* first_module = nullptr;
     std::string first_pin;
-    auto sameModule = [&](dbModule* module, const std::string& pin) {
-      if (module == nullptr) {
-        module = top_module;
-      }
-      if (first_module == nullptr) {
-        first_module = module;
-        first_pin = pin;
-        return true;
-      }
-      if (module == first_module) {
-        return true;
-      }
-      logger->warn(utl::ODB,
-                   576,
-                   "SanityCheck: dbNet '{}' has no dbModNet and connects pins "
-                   "in different modules: '{}' in module '{}' and '{}' in "
-                   "module '{}'.",
-                   getName(),
-                   first_pin,
-                   first_module->getName(),
-                   pin,
-                   module->getName());
-      return false;
-    };
-    for (dbBTerm* bterm : getBTerms()) {
-      if (!sameModule(top_module, bterm->getName())) {
-        return;
-      }
+    if (!getITerms().empty()) {
+      first_pin = (*getITerms().begin())->getName();
+    } else if (!getBTerms().empty()) {
+      first_pin = (*getBTerms().begin())->getName();
+    } else {
+      return;
     }
-    for (dbITerm* iterm : getITerms()) {
-      if (!sameModule(iterm->getInst()->getModule(), iterm->getName())) {
-        return;
-      }
-    }
+    logger->warn(utl::ODB,
+                 583,
+                 "SanityCheck: dbNet '{}' has pins and no dbModNet.  Its "
+                 "first pin is '{}'.",
+                 getName(),
+                 first_pin);
     return;
   }
 

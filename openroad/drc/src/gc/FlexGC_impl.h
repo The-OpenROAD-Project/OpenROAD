@@ -99,17 +99,13 @@ class FlexGCWorker::Impl
   {
     return std::min(getTech()->getTopLayerNum(), maxLayerNum_);
   }
-  gcNet* addNet(frBlockObject* owner = nullptr)
-  {
-    auto uNet = std::make_unique<gcNet>(getTech()->getLayers().size());
-    auto net = uNet.get();
-    net->setOwner(owner);
-    net->setId(nets_.size());
-    nets_.push_back(std::move(uNet));
-    owner2nets_[owner] = net;
-    return net;
-  }
+  // Adds a net for owner, with what the checks need to know about the owner.
+  gcNet* addNet(frBlockObject* owner = nullptr);
   void addMarker(std::unique_ptr<frMarker> in);
+  // Records con as the rule marker violates: its rule type and id.
+  // TODO: temporary. GC returns drc::Violation instead of frMarker from PR 9b
+  // of the DRC separation.
+  static void setConstraint(frMarker& marker, const frConstraint* con);
   void clearMarkers()
   {
     mapMarkers_.clear();

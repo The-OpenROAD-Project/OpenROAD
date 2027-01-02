@@ -1,0 +1,7 @@
+[INFO ODB-0227] LEF file: sky130hd/sky130hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hd/sky130_fd_sc_hd_merged.lef, created 437 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+[INFO DFT-0016] Reordered 1 of 1 scan chain(s); scan wire length 88.43 um -> 67.97 um.
+chain_0: bits 7 edges_ok 1 scan_in_ok 1 stitch_ok 1 last_ok 1
+[WARNING ODB-0051] SanityCheck: dbNet 'scan_out_0' is dangling. It has less than 2 connections (# of ITerms = 0, # of BTerms = 0).
+No differences found.

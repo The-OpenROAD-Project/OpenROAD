@@ -105,6 +105,15 @@ class _dbNet : public _dbObject
   // pin.
   void claimRelatedModNets();
 
+  // Returns the hierarchical net of a pin that is connected to this net, or
+  // null when the pin has none.  `module` is the id of the module of the
+  // pin, and `pin_modnet` the id of the hierarchical net the pin is on, or
+  // zero.  The pin keeps that net when it has no flat net or has this one.
+  // Any other pin takes the hierarchical net that this net has in the
+  // module.  A net can have several in one module, such as when two ports of
+  // the module are tied together outside it; the oldest is returned.
+  _dbModNet* modNetForPin(uint32_t module, uint32_t pin_modnet) const;
+
   // PERSISTANT-MEMBERS
   _dbNetFlags flags_;
   char* name_;

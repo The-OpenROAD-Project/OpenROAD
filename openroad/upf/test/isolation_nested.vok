@@ -1,0 +1,47 @@
+module nested_top (in1,
+    out1,
+    out2,
+    p_iso_control,
+    c_iso_control);
+ input in1;
+ output out1;
+ output out2;
+ input p_iso_control;
+ input c_iso_control;
+
+ wire p_out1;
+ wire p_out2;
+ wire p_out1_o;
+ wire p_out1_o_PD_P_o;
+ wire p_out2_o;
+ wire in1_PD_P_o;
+ wire in1_PD_P_o_PD_C_o;
+ wire p_out1_o_o;
+
+ sky130_fd_sc_hd__buf_4 _2_ (.A(p_out1_o_o),
+    .X(out1));
+ sky130_fd_sc_hd__buf_4 _3_ (.A(p_out2_o),
+    .X(out2));
+ sky130_fd_sc_hd__lpflow_inputiso0n_1 in1_PD_P_o_PD_C_o_isolation (.A(in1_PD_P_o),
+    .SLEEP_B(c_iso_control),
+    .X(in1_PD_P_o_PD_C_o));
+ sky130_fd_sc_hd__lpflow_inputiso0n_1 in1_PD_P_o_isolation (.A(in1),
+    .SLEEP_B(p_iso_control),
+    .X(in1_PD_P_o));
+ sky130_fd_sc_hd__buf_4 \p/_1_  (.A(p_out1_o_PD_P_o),
+    .X(p_out2));
+ sky130_fd_sc_hd__lpflow_inputiso0n_1 \p/_1__p_out2_p_out2_o_isolation  (.A(p_out2),
+    .SLEEP_B(p_iso_control),
+    .X(p_out2_o));
+ sky130_fd_sc_hd__buf_4 \p/c/_0_  (.A(in1_PD_P_o_PD_C_o),
+    .X(p_out1));
+ sky130_fd_sc_hd__lpflow_inputiso0n_1 \p/c/_0__p_out1_o_p_out1_o_o_isolation  (.A(p_out1_o),
+    .SLEEP_B(p_iso_control),
+    .X(p_out1_o_o));
+ sky130_fd_sc_hd__lpflow_inputiso0n_1 \p/c/_0__p_out1_p_out1_o_isolation  (.A(p_out1),
+    .SLEEP_B(c_iso_control),
+    .X(p_out1_o));
+ sky130_fd_sc_hd__lpflow_inputiso0n_1 p_out1_o_PD_P_o_isolation (.A(p_out1_o),
+    .SLEEP_B(p_iso_control),
+    .X(p_out1_o_PD_P_o));
+endmodule

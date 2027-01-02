@@ -1,8 +1,8 @@
 module top ();
 
+ wire net1;
  wire n1;
  wire n2;
- wire net1;
 
  BUF_X1 buf0 (.A(net1),
     .Z(n2));

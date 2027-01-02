@@ -2211,7 +2211,6 @@ class extMain
                  bool termJxy,
                  const char* capUnit,
                  const char* resUnit,
-                 bool gzFlag,
                  bool stopAfterMap,
                  bool wClock,
                  bool wConn,

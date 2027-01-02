@@ -332,34 +332,47 @@ with it. To assure that, use dbNetwork::connectPin
 
 void dbITerm::connect(dbNet* db_net, dbModNet* db_mod_net)
 {
-  if (db_net && db_mod_net) {
-    if (dbNet* old_net = getNet(); old_net && old_net != db_net) {
-      disconnectDbNet();
-    }
+  if (db_mod_net == nullptr) {
+    connect(db_net);
+    return;
   }
-  if (db_mod_net != nullptr) {
-    impl(this)->connectModNetOnly(impl(db_mod_net));
+  _dbITerm* iterm = impl(this);
+  if (db_net != nullptr && iterm->net_ != db_net->getId()) {
+    // A refused connect must leave the pin on its hierarchical net, so the
+    // flat net is checked and left first.
+    iterm->checkConnect(impl(db_net));
+    disconnectDbNet();
   }
-  connect(db_net);
+  iterm->connectModNetOnly(impl(db_mod_net));
+  iterm->connectNetOnly(impl(db_net));
 }
 
 void dbITerm::connect(dbNet* net)
 {
   _dbITerm* iterm = impl(this);
-  _dbNet* net_impl = impl(net);
-  _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
-  _dbInst* inst = iterm->getInst();
-
-  if (!net) {
-    inst->getLogger()->error(
-        utl::ODB, 440, "Attempt to connect iterm {} to a null net", getName());
-  }
-
-  // Do Nothing if already connected
-  if (iterm->net_ == net_impl->getOID()) {
+  if (net == nullptr || iterm->net_ == net->getId()) {
+    iterm->connectNetOnly(impl(net));
     return;
   }
+  // A refused connect must leave the pin on its hierarchical net, so the
+  // flat net is checked and left first.
+  iterm->checkConnect(impl(net));
+  _dbModNet* mod_net
+      = impl(net)->modNetForPin(iterm->getInst()->module_, iterm->mnet_);
+  if (mod_net == nullptr) {
+    disconnectDbNet();
+    if (iterm->mnet_ != 0) {
+      disconnectDbModNet();
+    }
+    iterm->connectNetOnly(impl(net));
+  } else {
+    connect(net, pub(mod_net));
+  }
+}
 
+void _dbITerm::checkConnect(const _dbNet* net) const
+{
+  const _dbInst* inst = getInst();
   if (inst->flags_.dont_touch) {
     inst->getLogger()->error(
         utl::ODB,
@@ -368,19 +381,41 @@ void dbITerm::connect(dbNet* net)
         inst->name_);
   }
 
-  if (net_impl->flags_.dont_touch) {
+  if (net->flags_.dont_touch) {
     inst->getLogger()->error(utl::ODB,
                              373,
                              "Attempt to connect iterm to dont_touch net {}",
-                             net_impl->name_);
+                             net->name_);
   }
 
-  if (net->getBlock() != getInst()->getBlock()) {
+  if (net->getOwner() != getOwner()) {
     inst->getLogger()->error(utl::ODB,
                              433,
                              "Connecting instances on different dies into "
                              "one net is currently not supported");
   }
+}
+
+void _dbITerm::connectNetOnly(_dbNet* net_impl)
+{
+  _dbITerm* iterm = this;
+  dbNet* net = pub(net_impl);
+  _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
+  _dbInst* inst = iterm->getInst();
+
+  if (!net) {
+    inst->getLogger()->error(utl::ODB,
+                             440,
+                             "Attempt to connect iterm {} to a null net",
+                             pub(this)->getName());
+  }
+
+  // Do Nothing if already connected
+  if (iterm->net_ == net_impl->getOID()) {
+    return;
+  }
+
+  checkConnect(net_impl);
 
   //
   // Note we only disconnect the dbnet part.
@@ -389,11 +424,11 @@ void dbITerm::connect(dbNet* net)
   // use disconnect() ).
   //
   if (iterm->net_ != 0) {
-    disconnectDbNet();
+    pub(this)->disconnectDbNet();
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbITermPreConnect(this, net);
+    callback->inDbITermPreConnect(pub(this), net);
   }
 
   debugPrint(getImpl()->getLogger(),
@@ -407,7 +442,7 @@ void dbITerm::connect(dbNet* net)
   if (block->journal_) {
     block->journal_->record(dbJournal::kConnectObject,
                             dbITermObj,
-                            getId(),
+                            getOID(),
                             net->getId(),
                             // put in a fake modnet here
                             0U);
@@ -436,7 +471,7 @@ void dbITerm::connect(dbNet* net)
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbITermPostConnect(this);
+    callback->inDbITermPostConnect(pub(this));
   }
 }
 
@@ -860,6 +895,16 @@ bool dbITerm::getAvgXY(int* x, int* y) const
   for (dbMPin* mpin : mterm->getMPins()) {
     for (dbBox* box : mpin->getGeometry()) {
       Rect rect = box->getBox();
+      transform.apply(rect);
+      xx += rect.xMin() + rect.xMax();
+      yy += rect.yMin() + rect.yMax();
+      nn += 2;
+    }
+    for (dbPolygon* poly : mpin->getPolygonGeometry()) {
+      if (!poly->getGeometry().empty()) {
+        continue;
+      }
+      Rect rect = poly->getPolygon().getEnclosingRect();
       transform.apply(rect);
       xx += rect.xMin() + rect.xMax();
       yy += rect.yMin() + rect.yMax();

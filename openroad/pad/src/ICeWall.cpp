@@ -32,42 +32,6 @@
 
 namespace pad {
 
-namespace {
-
-// Connects term to net and to the hierarchical net that net has in module.
-// STA makes duplicate wire edges for a net that has only some of its pins on
-// the hierarchical net.
-template <typename Term>
-void connectToNet(Term* term, odb::dbNet* net, const odb::dbModule* module)
-{
-  odb::PtrSet<odb::dbModNet> mod_nets;
-  net->findRelatedModNets(mod_nets);
-  for (odb::dbModNet* mod_net : mod_nets) {
-    if (mod_net->getParent() == module) {
-      term->connect(net, mod_net);
-      return;
-    }
-  }
-
-  // The flat connect keeps the hierarchical net of the old connection.
-  if (term->getModNet() != nullptr) {
-    term->disconnectDbModNet();
-  }
-  term->connect(net);
-}
-
-void connectToNet(odb::dbITerm* iterm, odb::dbNet* net)
-{
-  connectToNet(iterm, net, iterm->getInst()->getModule());
-}
-
-void connectToNet(odb::dbBTerm* bterm, odb::dbNet* net)
-{
-  connectToNet(bterm, net, bterm->getBlock()->getTopModule());
-}
-
-}  // namespace
-
 ICeWall::ICeWall(odb::dbDatabase* db, utl::Logger* logger)
     : db_(db), logger_(logger)
 {
@@ -185,7 +149,6 @@ void ICeWall::makeBTerm(odb::dbNet* net,
       logger_->error(
           utl::PAD, 34, "Unable to create block terminal: {}", net->getName());
     }
-    connectToNet(bterm, net);
   }
 
   if (bterm->getSigType() != net->getSigType()) {
@@ -290,7 +253,7 @@ void ICeWall::assignBump(odb::dbInst* inst,
 
   for (auto* iterm : inst->getITerms()) {
     if (iterm->getNet() != net) {
-      connectToNet(iterm, net);
+      iterm->connect(net);
     }
     if (terminal) {
       auto already_assigned = std::ranges::find_if(
@@ -301,7 +264,7 @@ void ICeWall::assignBump(odb::dbInst* inst,
             utl::PAD, 35, "{} has already been assigned.", terminal->getName());
       }
       if (terminal->getNet() == nullptr) {
-        connectToNet(terminal, net);
+        terminal->connect(net);
       } else if (terminal->getNet() != net) {
         logger_->error(utl::PAD,
                        36,
@@ -1224,7 +1187,7 @@ void ICeWall::placeBondPads(odb::dbMaster* bond,
       if (net == nullptr) {
         continue;
       }
-      connectToNet(pad_term, net);
+      pad_term->connect(net);
       makeBTerm(net, bond_layer, bpin_shape);
     }
   }
@@ -1427,12 +1390,12 @@ odb::PtrSet<odb::dbNet> ICeWall::connectByAbutment(
                  net1 != nullptr ? net1->getName() : "NULL");
 
       if (net0 != connect_net) {
-        connectToNet(iterm0, connect_net);
+        iterm0->connect(connect_net);
         special_nets.insert(connect_net);
         changed = true;
       }
       if (net1 != connect_net) {
-        connectToNet(iterm1, connect_net);
+        iterm1->connect(connect_net);
         special_nets.insert(connect_net);
         changed = true;
       }

@@ -1,9 +1,9 @@
 module top (top_in);
  input top_in;
 
+ wire net;
  wire net_2;
  wire net_1;
- wire net;
 
  ALU_module alu0 (.MI1(net_1));
  TIEHIx1_ASAP7_75t_R alu0_1 (.H(net_1));

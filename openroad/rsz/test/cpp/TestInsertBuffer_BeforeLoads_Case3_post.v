@@ -17,9 +17,9 @@ module MOD0 (out,
  output out;
  input in;
 
+ wire net1;
  wire n2;
  wire n1;
- wire net1;
 
  BUF_X1 buf0 (.A(net1),
     .Z(n2));

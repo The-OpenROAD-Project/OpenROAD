@@ -58,7 +58,6 @@ class frConstraint
   void setLayer(frLayer* layer) { layer_ = layer; }
   void setId(int in) { id_ = in; }
   int getId() const { return id_; }
-  std::string getViolName() const;
 
  protected:
   int id_{-1};

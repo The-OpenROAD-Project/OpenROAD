@@ -1,0 +1,42 @@
+/* Two sky130hd isolation cells and no inverter. */
+library (isolation_cells) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  capacitive_load_unit (1, pf);
+
+  cell (sky130_fd_sc_hd__lpflow_inputiso0n_1) {
+    area : 7.5;
+    is_isolation_cell : true;
+    pin (A) {
+      direction : input;
+      isolation_cell_data_pin : true;
+    }
+    pin (SLEEP_B) {
+      direction : input;
+      isolation_cell_enable_pin : true;
+    }
+    pin (X) {
+      direction : output;
+      function : "A & SLEEP_B";
+    }
+  }
+
+  cell (sky130_fd_sc_hd__lpflow_inputiso1n_1) {
+    area : 7.5;
+    is_isolation_cell : true;
+    pin (A) {
+      direction : input;
+      isolation_cell_data_pin : true;
+    }
+    pin (SLEEP_B) {
+      direction : input;
+      isolation_cell_enable_pin : true;
+    }
+    pin (X) {
+      direction : output;
+      function : "A | !SLEEP_B";
+    }
+  }
+}

@@ -1,0 +1,28 @@
+[INFO ODB-0227] LEF file: data/sky130hd/sky130_fd_sc_hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: data/sky130hd/sky130_fd_sc_hd_merged.lef, created 437 library cells
+[WARNING IFP-0028] Core area lower left (100.000, 100.000) snapped to (100.280, 100.640).
+[INFO IFP-0001] Added 110 rows of 651 site unithd.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 500.000 500.000 ) um
+[INFO IFP-0101] Core BBox: ( 100.280 100.640 ) ( 399.740 399.840 ) um
+[INFO IFP-0102] Core area:                        89598.432 um^2
+[INFO IFP-0103] Total instances area:               231.472 um^2
+[INFO IFP-0104] Effective utilization:                0.003
+[INFO IFP-0105] Number of instances:                     33
+d1/_0__d1_out3_d1_out3_o_isolation in group none
+d1/_1__d1_out1_d1_out1_o_isolation in group none
+d1/_2__d1_out2_d1_out2_o_isolation in group none
+d1_out1_o_PD_D2_o_isolation in group PD_D2
+d2_out2_PD_D4_o_isolation in group PD_D4
+d3/_0__d3_out3_d3_out3_A_o_isolation in group none
+d3/_1__d3_out1_d3_out1_A_o_isolation in group PD_D4
+d3/_1__d3_out1_d3_out1_B_o_isolation in group PD_D4
+d3/_2__d3_out2_d3_out2_B_o_isolation in group none
+d3_out1_A_o_PD_D4_o_isolation in group PD_D4
+d3_out1_B_o_PD_D4_o_isolation in group PD_D4
+d4/_0__d4_out3_d4_out3_A_o_isolation in group none
+d4/_1__d4_out1_d4_out1_A_o_isolation in group none
+d4/_2__d4_out2_d4_out2_B_o_isolation in group none
+in1_PD_D1_o_isolation in group none
+in1_PD_D2_o_isolation in group PD_D2
+in2_PD_D1_o_isolation in group none
+No differences found.

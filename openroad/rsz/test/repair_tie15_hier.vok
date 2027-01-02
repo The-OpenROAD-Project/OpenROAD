@@ -5,8 +5,8 @@ module top (out0,
  output out1;
  output out2;
 
- wire net;
  wire net1;
+ wire net;
 
  MID mid (.mo2(out2));
  TIEHIx1_ASAP7_75t_R out0_2 (.H(net));

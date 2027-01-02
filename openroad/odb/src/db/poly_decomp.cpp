@@ -3,6 +3,7 @@
 
 #include "odb/poly_decomp.h"
 
+#include <cstddef>
 #include <limits>
 #include <vector>
 
@@ -17,6 +18,14 @@ namespace odb {
 void decompose_polygon(const std::vector<Point>& points,
                        std::vector<Rect>& rects)
 {
+  // A rectilinear polygon requires at least 4 distinct vertices.
+  const std::size_t num_vertices
+      = (!points.empty() && points.front() == points.back()) ? points.size() - 1
+                                                             : points.size();
+  if (num_vertices < 4) {
+    return;
+  }
+
   using boost::polygon::operators::operator+=;
 
   gtl::polygon_90_data<int> polygon;

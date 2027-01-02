@@ -35,6 +35,7 @@
 #include "odb/geom_boost.h"
 #include "psm/pdnsim.h"
 #include "shape.h"
+#include "sta/Fuzzy.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
@@ -2131,6 +2132,15 @@ void IRSolver::solve(sta::Scene* corner,
   Voltage src_voltage
       = generateSourceNodes(source_type, source_file, corner, real_src_nodes);
 
+  // The instance currents use the supply voltage, which can differ from the
+  // source voltage when that comes from a file
+  const Voltage supply_voltage = getPowerNetVoltage(corner);
+  checkLibraryVoltage(corner, supply_voltage);
+  if (net_->getSigType() == odb::dbSigType::POWER
+      && !sta::fuzzyEqual(src_voltage, supply_voltage)) {
+    checkLibraryVoltage(corner, src_voltage);
+  }
+
   SourceNodes src_nodes;
   Connections src_conns;
   // If resistance is set, add connection from source nodes to new source and
@@ -2477,6 +2487,22 @@ IRSolver::Voltage IRSolver::getPowerNetVoltage(sta::Scene* corner) const
                  net_->getName());
 
   return 0.0;
+}
+
+void IRSolver::checkLibraryVoltage(sta::Scene* corner, Voltage voltage) const
+{
+  const auto library_voltage = getPVTVoltage(corner);
+  if (!library_voltage.has_value()
+      || sta::fuzzyEqual(voltage, library_voltage.value())) {
+    return;
+  }
+
+  logger_->warn(utl::PSM,
+                183,
+                "Specified voltage ({:g} V) does not match the library voltage "
+                "({:g} V); results may be inaccurate.",
+                voltage,
+                library_voltage.value());
 }
 
 IRSolver::Voltage IRSolver::getNominalVoltage(sta::Scene* corner,

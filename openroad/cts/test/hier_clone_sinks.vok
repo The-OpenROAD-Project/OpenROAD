@@ -7,6 +7,16 @@ module top (clk,
  input en;
  output q;
 
+ wire clknet_1_1__leaf_clk;
+ wire clknet_1_0__leaf_clk;
+ wire clknet_0_clk;
+ wire splitnet_gate_27;
+ wire splitnet_gate_26;
+ wire splitnet_gate_25;
+ wire splitnet_gate_24;
+ wire splitnet_gate_23;
+ wire splitnet_gate_22;
+ wire splitnet_gate_21;
  wire splitnet_gate_20;
  wire splitnet_gate_19;
  wire splitnet_gate_18;
@@ -15,7 +25,11 @@ module top (clk,
  wire splitnet_gate_15;
  wire splitnet_gate_14;
  wire splitnet_gate_13;
+ wire splitnet_gate_12;
+ wire splitnet_gate_11;
+ wire splitnet_gate_10;
  wire splitnet_gate_9;
+ wire splitnet_gate_8;
  wire splitnet_gate_7;
  wire splitnet_gate_6;
  wire splitnet_gate_5;
@@ -73,20 +87,6 @@ module top (clk,
  wire t0;
  wire mid;
  wire gclk;
- wire splitnet_gate_8;
- wire splitnet_gate_10;
- wire splitnet_gate_11;
- wire splitnet_gate_12;
- wire splitnet_gate_21;
- wire splitnet_gate_22;
- wire splitnet_gate_23;
- wire splitnet_gate_24;
- wire splitnet_gate_25;
- wire splitnet_gate_26;
- wire splitnet_gate_27;
- wire clknet_0_clk;
- wire clknet_1_0__leaf_clk;
- wire clknet_1_1__leaf_clk;
 
  CLKBUF_X3 clkbuf_0_clk (.A(clk),
     .Z(clknet_0_clk));

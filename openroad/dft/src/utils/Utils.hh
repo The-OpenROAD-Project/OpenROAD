@@ -10,6 +10,7 @@
 
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
+#include "odb/dbObject.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "sta/Clock.hh"
@@ -23,12 +24,18 @@ namespace dft::utils {
 // <old_port_name, new_port_name>. Returns the new instance and deletes the old
 // one. The name of the new instance is going to be the same as the old one.
 // User/SAIF/VCD activity of the old pins is copied to the mapped new pins.
+// The scan enable and scan in of the new cell, which the old cell lacks, are
+// tied to their functional-mode values until scan stitching connects them.
 odb::dbInst* ReplaceCell(
     sta::dbSta* sta,
     odb::dbBlock* top_block,
     odb::dbInst* old_instance,
     odb::dbMaster* new_master,
     const std::unordered_map<std::string, std::string>& port_mapping);
+
+// Removes the scan tie nets made by ReplaceCell that no longer have any
+// loads, which happens once scan stitching has connected every scan pin.
+void RemoveUnusedTieNets(odb::dbBlock* block);
 
 // Returns true if the given instance cell's is a sequential cell, false
 // otherwise
@@ -49,6 +56,14 @@ bool IsScanCell(const sta::dbNetwork* db_network,
 // Returns the average location of iterm's pin shapes, or inst's origin when
 // iterm is null or has no shapes.
 odb::Point GetITermLocation(odb::dbITerm* iterm, odb::dbInst* inst);
+
+// In a design with hierarchy, adds the connection of driver to load to the
+// hierarchical netlist: the modules between the two pins get the ports that
+// the connection needs. The two pins are already on net. A design without
+// hierarchy is left as it is.
+void ConnectInHierarchy(odb::dbNet* net,
+                        odb::dbObject* driver,
+                        odb::dbObject* load);
 
 // Convenience method to create a new port. The port, and the net when one is
 // created, get sig_type.
