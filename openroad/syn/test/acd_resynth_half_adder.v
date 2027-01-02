@@ -1,0 +1,26 @@
+module acd_resynth_half_adder (clk, a, b, c, d, co, s);
+  input clk;
+  input a;
+  input b;
+  input c;
+  input d;
+  output co;
+  output s;
+  wire qa;
+  wire qb;
+  wire qc;
+  wire qd;
+  wire n1;
+  wire n2;
+  wire n_co;
+  wire n_s;
+  DFF_X1 ra (.D(a), .CK(clk), .Q(qa));
+  DFF_X1 rb (.D(b), .CK(clk), .Q(qb));
+  DFF_X1 rc (.D(c), .CK(clk), .Q(qc));
+  DFF_X1 rd (.D(d), .CK(clk), .Q(qd));
+  AND2_X1 u1 (.A1(qa), .A2(qb), .ZN(n1));
+  AND2_X1 u2 (.A1(n1), .A2(qc), .ZN(n2));
+  HA_X1 g (.A(n2), .B(qd), .CO(n_co), .S(n_s));
+  DFF_X1 r_co (.D(n_co), .CK(clk), .Q(co));
+  DFF_X1 r_s (.D(n_s), .CK(clk), .Q(s));
+endmodule

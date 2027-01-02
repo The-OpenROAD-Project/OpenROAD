@@ -47,6 +47,21 @@ static bool isSignalOutput(odb::dbITerm* pin)
          && pin->getIoType() == odb::dbIoType::OUTPUT;
 }
 
+// Connects `pin` to `net`, on the hierarchical net that `mod_nets` holds for
+// `net` when there is one.
+static void connectOnModNet(
+    odb::dbITerm* pin,
+    odb::dbNet* net,
+    const std::unordered_map<odb::dbNet*, odb::dbModNet*>& mod_nets)
+{
+  const auto replaced = mod_nets.find(net);
+  if (replaced == mod_nets.end()) {
+    pin->connect(net);
+  } else {
+    pin->connect(net, replaced->second);
+  }
+}
+
 // Compose a cell's Liberty function over per-port truth tables
 Truth6 composeFexpr(sta::FuncExpr* f,
                     const int nvars,
@@ -78,6 +93,19 @@ Truth6 composeFexpr(sta::FuncExpr* f,
 }
 
 }  // namespace
+
+void splitSharedOutputs(GateNetwork& net)
+{
+  std::unordered_set<int> taken;
+  for (auto& [is_pi, node] : net.outs) {
+    if (is_pi || taken.insert(node).second) {
+      continue;
+    }
+    GateNode copy = net.nodes[node];
+    net.nodes.push_back(std::move(copy));
+    node = static_cast<int>(net.nodes.size()) - 1;
+  }
+}
 
 TruthTable evaluateFunction(const GateNetwork& net)
 {
@@ -180,7 +208,22 @@ int Resynthesis::nusers(const sta::Pin* pin)
   // level ports count: a value escaping through one is a user like any other.
   const int npins = net->getITerms().size() + net->getBTerms().size();
   assert(npins >= 1);
-  return npins - 1;
+  int users = npins - 1;
+  // With hierarchy, a value that leaves the module of its driver through a
+  // port, or enters a module instance, has a user there even when nothing
+  // reads it: the module keeps driving each of its ports.
+  if (!db_network_->hasHierarchy()) {
+    return users;
+  }
+  if (const odb::dbITerm* driver = asDriverITerm(pin)) {
+    const odb::dbModNet* mod_net = driver->getModNet();
+    if (mod_net != nullptr
+        && (!mod_net->getModBTerms().empty()
+            || !mod_net->getModITerms().empty())) {
+      users++;
+    }
+  }
+  return users;
 }
 
 odb::dbITerm* Resynthesis::asDriverITerm(const sta::Pin* pin)
@@ -219,6 +262,44 @@ bool Resynthesis::isMultiOutput(const sta::Pin* pin)
 {
   odb::dbITerm* driver = asDriverITerm(pin);
   return driver && siblingOutput(driver);
+}
+
+bool Resynthesis::readByStayingGate(const ConePins& drivers_in_cone,
+                                    const sta::Pin* pin)
+{
+  odb::dbNet* net = db_network_->flatNet(pin);
+  if (!net) {
+    return false;
+  }
+  for (odb::dbITerm* user : net->getITerms()) {
+    if (!isSignalInput(user)) {
+      continue;
+    }
+    bool in_cone = false;
+    bool stays = false;
+    for (odb::dbITerm* output : user->getInst()->getITerms()) {
+      if (isSignalOutput(output)) {
+        if (drivers_in_cone.contains(db_network_->dbToSta(output))) {
+          in_cone = true;
+        } else {
+          stays = true;
+        }
+      }
+    }
+    if (in_cone && stays) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Resynthesis::escapesCut(
+    const ConePins& drivers_in_cone,
+    const std::unordered_map<const sta::Pin*, int>& cut_users,
+    const sta::Pin* pin)
+{
+  return cut_users.at(pin) != nusers(pin)
+         || readByStayingGate(drivers_in_cone, pin);
 }
 
 void Resynthesis::resynthesize(const int max_leaves,
@@ -389,6 +470,23 @@ void Resynthesis::resynthesizePin(const sta::Pin* head)
   }
 }
 
+Resynthesis::ConeModNets Resynthesis::coneModNets(const GateNetwork& cone)
+{
+  ConeModNets mod_nets;
+  for (const GateNode& node : cone.nodes) {
+    odb::dbITerm* driver = asDriverITerm(node.driver_pin);
+    if (driver->getModNet() != nullptr) {
+      mod_nets.drivers[driver->getNet()] = driver->getModNet();
+    }
+    for (odb::dbITerm* input : driver->getInst()->getITerms()) {
+      if (isSignalInput(input) && input->getModNet() != nullptr) {
+        mod_nets.loads.emplace(input->getNet(), input->getModNet());
+      }
+    }
+  }
+  return mod_nets;
+}
+
 bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
 {
   odb::dbBlock* block = db_network_->block();
@@ -400,7 +498,8 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
   }
 
   // The nets the replacement's outputs take over from the gates they stand in
-  // for.  Output i of one is output i of the other.
+  // for.  Output i of one is output i of the other, and each has a node of
+  // its own.
   assert(s.replacement.outs.size() == s.original.outs.size());
   std::unordered_map<int, odb::dbNet*> taken_over;
   for (size_t i = 0; i < s.replacement.outs.size(); i++) {
@@ -415,6 +514,21 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         = db_network_->flatNet(s.original.nodes[orig_node].driver_pin);
   }
 
+  // With hierarchy the gates of the cone are in one module, and the
+  // replacement goes there too.
+  odb::dbModule* module = nullptr;
+  sta::Instance* parent = db_network_->topInstance();
+  if (db_network_->hasHierarchy()) {
+    module = asDriverITerm(s.original.nodes.front().driver_pin)
+                 ->getInst()
+                 ->getModule();
+    if (odb::dbModInst* mod_inst = module->getModInst()) {
+      parent = db_network_->dbToSta(mod_inst);
+    }
+  }
+
+  const ConeModNets mod_nets = coneModNets(s.original);
+
   const odb::dbNameUniquifyType unique(odb::dbNameUniquifyType::ALWAYS);
   std::vector<odb::dbNet*> node_net(s.replacement.nodes.size(), nullptr);
   for (size_t ni = 0; ni < s.replacement.nodes.size(); ni++) {
@@ -426,14 +540,16 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
     // object: a bare enum value converts to the `physical_only` bool of the
     // plain create() and picks that overload instead.
     odb::dbInst* inst = odb::dbInst::create(
-        block, db_network_->staToDb(cell), "remap", unique);
+        block, db_network_->staToDb(cell), "remap", unique, module);
 
     auto it = taken_over.find((int) ni);
-    node_net[ni] = it != taken_over.end()
-                       ? it->second
-                       : odb::dbNet::create(block, "remap_net", unique);
-    inst->getITerm(db_network_->staToDb(node.driver_port))
-        ->connect(node_net[ni]);
+    node_net[ni]
+        = it != taken_over.end()
+              ? it->second
+              : db_network_->flatNet(db_network_->makeNet("remap_net", parent));
+    connectOnModNet(inst->getITerm(db_network_->staToDb(node.driver_port)),
+                    node_net[ni],
+                    mod_nets.drivers);
 
     // Fanins go back on in the same walk over the cell's liberty ports they
     // were read off of, which is the order they are held in.
@@ -445,8 +561,9 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         continue;
       }
       const auto& [is_pi, idx] = node.fanins[fi++];
-      inst->getITerm(db_network_->staToDb(port))
-          ->connect(is_pi ? leaf_nets[idx] : node_net[idx]);
+      connectOnModNet(inst->getITerm(db_network_->staToDb(port)),
+                      is_pi ? leaf_nets[idx] : node_net[idx],
+                      mod_nets.loads);
     }
   }
 
@@ -489,9 +606,13 @@ void Resynthesis::commit()
   // the pin has to still be there to say which net it meant.
   std::vector<odb::dbInst*> doomed;
   std::unordered_set<odb::dbInst*> seen;
+  std::vector<odb::dbNet*> driven_nets;
   for (const sta::Pin* p : obsoleted) {
     odb::dbITerm* driver = asDriverITerm(p);
     odb::dbInst* inst = driver->getInst();
+    if (odb::dbNet* net = driver->getNet()) {
+      driven_nets.push_back(net);
+    }
 
     bool all_spoken_for = true;
     for (odb::dbITerm* pin : inst->getITerms()) {
@@ -517,6 +638,13 @@ void Resynthesis::commit()
     odb::dbInst::destroy(inst);
   }
 
+  // A net inside a replaced cone that no new gate took over has no pins left
+  for (odb::dbNet* net : driven_nets) {
+    if (net->getITerms().empty() && net->getBTerms().empty()) {
+      odb::dbNet::destroy(net);
+    }
+  }
+
   // `dbStaCbk` picks the creates, connects and destroys up off odb, so the
   // timing graph and the driver cache come along on their own.
   logger_->info(utl::SYN,
@@ -538,6 +666,14 @@ bool Resynthesis::expandableDriver(odb::dbITerm* driver)
 
   // Is don't touch
   if (instance->isDoNotTouch()) {
+    return false;
+  }
+
+  // With hierarchy a cone stays in the module of its head.  The gates that
+  // replace it are made in that module, and no module port changes.
+  if (db_network_->hasHierarchy()
+      && instance->getModule()
+             != asDriverITerm(head_)->getInst()->getModule()) {
     return false;
   }
 
@@ -696,7 +832,8 @@ void Resynthesis::collectCone(
 
     // Part of the driver's fanout stays outside the cut, so it is an output
     // of it.  (`head_` is already accounted for above.)
-    if (driver_pin != head_ && cut_users.at(driver_pin) != nusers(driver_pin)) {
+    if (driver_pin != head_
+        && escapesCut(drivers_in_cone, cut_users, driver_pin)) {
       roots.push_back(driver_pin);
     }
 
@@ -882,7 +1019,8 @@ bool Resynthesis::takeInGate(
     if (!drivers_in_cone.count(a)) {
       fresh_leaves += cut_users[a] == 0;
     } else if (cut_users.at(a) != nusers(a)
-               && cut_users.at(a) + count == nusers(a)) {
+               && cut_users.at(a) + count == nusers(a)
+               && !readByStayingGate(drivers_in_cone, a)) {
       completed++;
     }
   }
@@ -890,7 +1028,8 @@ bool Resynthesis::takeInGate(
   const sta::Pin* out_pin = db_network_->dbToSta(out);
   const int out_users = cut_users.count(out_pin) ? cut_users.at(out_pin) : 0;
   const bool out_was_leaf = out_users > 0;
-  const bool out_is_root = out_users != nusers(out_pin);
+  const bool out_is_root = out_users != nusers(out_pin)
+                           || readByStayingGate(drivers_in_cone, out_pin);
 
   const int delta = (out_is_root ? 1 : 0) - completed;
   const int after_leaves
@@ -954,7 +1093,7 @@ void Resynthesis::expandCut(int wedge,
   drivers_in_cone.insert(y);
 
   bool in_mffc = false;
-  if (cut_users.at(y) != nusers(y)) {
+  if (escapesCut(drivers_in_cone, cut_users, y)) {
     // Part of y's fanout stays outside the cut, so y is an output of it
     nouterfans++;
   } else if (entersMffc(drivers_in_cone, mffc_users, y)) {
@@ -977,7 +1116,23 @@ void Resynthesis::expandCut(int wedge,
       }
 
       // fixup: a is fully contained now, it's no longer an output of the cut
-      if (drivers_in_cone.count(a) && cut_users.at(a) == nusers(a)) {
+      if (drivers_in_cone.contains(a) && cut_users.at(a) == nusers(a)
+          && !readByStayingGate(drivers_in_cone, a)) {
+        nouterfans--;
+      }
+    }
+  } else {
+    // The gate stayed behind for y until now, which kept each of its fanins
+    // an output of the cut.
+    std::unordered_set<const sta::Pin*> fanins;
+    for (odb::dbITerm* input : driver->getInst()->getITerms()) {
+      if (!isSignalInput(input)) {
+        continue;
+      }
+
+      const sta::Pin* a = driverOf(input);
+      if (fanins.insert(a).second && drivers_in_cone.contains(a)
+          && !escapesCut(drivers_in_cone, cut_users, a)) {
         nouterfans--;
       }
     }
@@ -1092,6 +1247,28 @@ std::string Resynthesis::formatGateNetwork(
   return text;
 }
 
+std::unordered_set<sta::Instance*> Resynthesis::stayingGates(
+    const std::vector<odb::dbInst*>& cone,
+    const GateNetwork& net)
+{
+  std::unordered_set<const sta::Pin*> replaced;
+  for (const GateNode& node : net.nodes) {
+    replaced.insert(node.driver_pin);
+  }
+
+  std::unordered_set<sta::Instance*> staying;
+  for (odb::dbInst* inst : cone) {
+    for (odb::dbITerm* output : inst->getITerms()) {
+      if (isSignalOutput(output)
+          && !replaced.contains(db_network_->dbToSta(output))) {
+        staying.insert(db_network_->dbToSta(inst));
+        break;
+      }
+    }
+  }
+  return staying;
+}
+
 void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
                               const std::vector<const sta::Pin*>& leaves,
                               const std::vector<odb::dbInst*>& cone,
@@ -1119,8 +1296,13 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
 
     {
       utl::DebugScopedTimer timer(stats_.t_cut_timing);
-      populateCutTiming(
-          db_network_, sta_, problem, root_nets, leaf_nets, cone_set);
+      populateCutTiming(db_network_,
+                        sta_,
+                        problem,
+                        root_nets,
+                        leaf_nets,
+                        cone_set,
+                        stayingGates(cone, orig_net));
     }
   }
 
@@ -1153,6 +1335,13 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
     slack = networkSlack(logger_, problem, orig_net, corner_, fixed_slew_);
   }
 
+  // A gate that stays goes on loading an output that it reads.  `orig_net`
+  // holds the gate as a node, which is that load; a candidate does not, so
+  // from here on the load is part of the output's.
+  for (int i = 0; i < problem.numOutputs(); i++) {
+    problem.output(i).external_load += problem.output(i).staying_load;
+  }
+
   GateNetwork cand;
   long long explore_calls = 0;
   bool solved;
@@ -1170,6 +1359,10 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
                         timing_opt_effort_);
     stats_.explores += explore_calls;
     stats_.worst_explore = std::max(stats_.worst_explore, explore_calls);
+  }
+  if (solved) {
+    // The slack and the area below are those of the gates that get made.
+    splitSharedOutputs(cand);
   }
 
   if (logger_->debugCheck(utl::SYN, "acd_resynth", 2)) {

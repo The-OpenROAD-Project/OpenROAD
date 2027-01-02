@@ -160,6 +160,27 @@ cc_test(
 )
 
 cc_test(
+    name = "acd_resynth_test",
+    srcs = ["acd_resynth_test.cc"],
+    data = [
+        "acd_resynth_half_adder.v",
+        "acd_resynth_hier.v",
+        "acd_resynth_hier_loop.v",
+        "gcd.v",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/syn",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
     name = "acd_test",
     srcs = ["acd_test.cc"],
     data = ["cm_test_cells.lib"],

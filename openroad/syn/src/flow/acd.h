@@ -142,6 +142,9 @@ class SynthesisProblem
   struct PrimaryOutput
   {
     float external_load = 0;
+    // The load of the input pins of the gates of the cut that stay when it
+    // is replaced.  It is not part of external_load.
+    float staying_load = 0;
     bool critical = false;
     double criticality = 0.0;
   };
@@ -261,6 +264,11 @@ bool synthesize(const SynthesisProblem& problem,
 // meant to compute.
 TruthTable evaluateFunction(const GateNetwork& net);
 
+// Gives each output of `net` a node of its own: a node that stands for a
+// further output is repeated with the same fanins.  A gate drives one net, so
+// this is the network that can take over a net for each output.
+void splitSharedOutputs(GateNetwork& net);
+
 NodeArrivals outputArrival(const sta::LibertyPort* out_port,
                            const std::vector<NodeArrivals>& input_pin_arrivals,
                            float load,
@@ -278,11 +286,14 @@ float networkSlack(utl::Logger* logger,
                    const sta::Scene* corner,
                    const float fixed_slew[2]);
 
+// `staying` holds the instances of `cone` that are not removed with it: each
+// keeps an output that the cut does not replace.
 void populateCutTiming(sta::dbNetwork* network,
                        sta::Sta* sta,
                        acd::SynthesisProblem& problem,
                        const std::span<sta::Net*> roots,
                        const std::span<sta::Net*> leaves,
-                       const std::unordered_set<sta::Instance*>& cone);
+                       const std::unordered_set<sta::Instance*>& cone,
+                       const std::unordered_set<sta::Instance*>& staying);
 
 }  // namespace syn::acd

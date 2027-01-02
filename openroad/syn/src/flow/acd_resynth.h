@@ -73,7 +73,8 @@ class Resynthesis : public sta::dbStaState
   void reportStats();
 
  private:
-  // Number of pins loading the net driven by `pin`.
+  // Number of pins loading the net driven by `pin`.  With hierarchy, a net
+  // that is on a module port or a pin of a module instance counts one more.
   int nusers(const sta::Pin* pin);
 
   // View `pin` as an instance output, or null if it is a top-level port.
@@ -86,6 +87,16 @@ class Resynthesis : public sta::dbStaState
   // The second output of `driver`'s instance, or null if it has just the one.
   const sta::Pin* siblingOutput(odb::dbITerm* driver);
   bool isMultiOutput(const sta::Pin* pin);
+
+  // Is `pin` read by a two-output gate that has one output in the cone?  Such
+  // a gate stays behind for its other output, and goes on reading `pin`.
+  bool readByStayingGate(const ConePins& drivers_in_cone, const sta::Pin* pin);
+
+  // Does part of the fanout of `pin`, a driver in the cone, stay outside the
+  // cut?  Then `pin` is an output of the cut.
+  bool escapesCut(const ConePins& drivers_in_cone,
+                  const std::unordered_map<const sta::Pin*, int>& cut_users,
+                  const sta::Pin* pin);
 
   // Is `pin` expanded into the cone with its whole fanout inside the mffc?
   bool containedInMffc(
@@ -154,6 +165,12 @@ class Resynthesis : public sta::dbStaState
   std::string formatGateNetwork(const GateNetwork& net,
                                 const std::vector<const sta::Pin*>& leaves);
 
+  // The gates of `cone` that stay when it is replaced: those with an output
+  // that is not a node of `net`.
+  std::unordered_set<sta::Instance*> stayingGates(
+      const std::vector<odb::dbInst*>& cone,
+      const GateNetwork& net);
+
   void evaluateCut(const std::vector<const sta::Pin*>& roots,
                    const std::vector<const sta::Pin*>& leaves,
                    const std::vector<odb::dbInst*>& cone,
@@ -167,6 +184,17 @@ class Resynthesis : public sta::dbStaState
     GateNetwork replacement;
     float gain;
   };
+
+  // The hierarchical nets of the pins of the gates of a cone, by flat net.
+  // A new pin takes the one of a pin that it replaces: a net has two in the
+  // module when an output of the module is wired back to one of its inputs.
+  using ModNetOfNet = std::unordered_map<odb::dbNet*, odb::dbModNet*>;
+  struct ConeModNets
+  {
+    ModNetOfNet drivers;
+    ModNetOfNet loads;
+  };
+  ConeModNets coneModNets(const GateNetwork& cone);
 
   // Build `s.replacement` into the netlist and note the drivers it obsoletes.
   bool applySubstitution(const Substitution& s, ConePins& obsoleted);
