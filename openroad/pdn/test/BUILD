@@ -613,3 +613,23 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "pdn_sroute_unittest",
+    srcs = [
+        "cpp/PdnTest.h",
+        "cpp/TestPDNSRoute.cpp",
+        "cpp/stubs.cpp",
+    ],
+    deps = [
+        "//:ord",
+        "//openroad/odb/src/db",
+        "//openroad/pdn:pdn_impl",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
