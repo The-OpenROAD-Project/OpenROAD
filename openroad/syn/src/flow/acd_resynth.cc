@@ -79,6 +79,19 @@ Truth6 composeFexpr(sta::FuncExpr* f,
 
 }  // namespace
 
+void splitSharedOutputs(GateNetwork& net)
+{
+  std::unordered_set<int> taken;
+  for (auto& [is_pi, node] : net.outs) {
+    if (is_pi || taken.insert(node).second) {
+      continue;
+    }
+    GateNode copy = net.nodes[node];
+    net.nodes.push_back(std::move(copy));
+    node = static_cast<int>(net.nodes.size()) - 1;
+  }
+}
+
 TruthTable evaluateFunction(const GateNetwork& net)
 {
   std::vector<Truth6> node_tt(net.nodes.size());
@@ -400,7 +413,8 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
   }
 
   // The nets the replacement's outputs take over from the gates they stand in
-  // for.  Output i of one is output i of the other.
+  // for.  Output i of one is output i of the other, and each has a node of
+  // its own.
   assert(s.replacement.outs.size() == s.original.outs.size());
   std::unordered_map<int, odb::dbNet*> taken_over;
   for (size_t i = 0; i < s.replacement.outs.size(); i++) {
@@ -1170,6 +1184,10 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
                         timing_opt_effort_);
     stats_.explores += explore_calls;
     stats_.worst_explore = std::max(stats_.worst_explore, explore_calls);
+  }
+  if (solved) {
+    // The slack and the area below are those of the gates that get made.
+    splitSharedOutputs(cand);
   }
 
   if (logger_->debugCheck(utl::SYN, "acd_resynth", 2)) {

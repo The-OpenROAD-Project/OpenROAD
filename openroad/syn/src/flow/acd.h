@@ -261,6 +261,11 @@ bool synthesize(const SynthesisProblem& problem,
 // meant to compute.
 TruthTable evaluateFunction(const GateNetwork& net);
 
+// Gives each output of `net` a node of its own: a node that stands for a
+// further output is repeated with the same fanins.  A gate drives one net, so
+// this is the network that can take over a net for each output.
+void splitSharedOutputs(GateNetwork& net);
+
 NodeArrivals outputArrival(const sta::LibertyPort* out_port,
                            const std::vector<NodeArrivals>& input_pin_arrivals,
                            float load,
