@@ -164,9 +164,9 @@ class Resynthesis : public sta::dbStaState
   std::string formatGateNetwork(const GateNetwork& net,
                                 const std::vector<const sta::Pin*>& leaves);
 
-  // The gates of `cone` that stay when it is replaced: those with an output
-  // that is not a node of `net`.
-  std::unordered_set<sta::Instance*> stayingGates(
+  // The outputs of the gates of `cone` that are not nodes of `net`.  A gate
+  // with one stays when the cone is replaced.
+  std::unordered_set<const sta::Pin*> keptOutputs(
       const std::vector<odb::dbInst*>& cone,
       const GateNetwork& net);
 

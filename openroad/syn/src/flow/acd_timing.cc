@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <tuple>
@@ -19,6 +20,7 @@
 #include "flow/acd.h"
 #include "odb/db.h"
 #include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
 #include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
@@ -27,6 +29,7 @@
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/Search.hh"
+#include "sta/SearchClass.hh"
 #include "sta/TimingArc.hh"
 #include "sta/TimingModel.hh"
 #include "sta/Transition.hh"
@@ -273,57 +276,169 @@ float findDelayLowerBound(const sta::Scene* corner,
   return bound;
 }
 
+namespace {
+
+// The required time of an output of a cut, for the paths that leave the cut.
+// A gate of the cut that stays is left by the paths that go on through the
+// outputs that it keeps.
+class CutOutputRequired
+{
+ public:
+  CutOutputRequired(sta::dbNetwork* network,
+                    sta::Sta* sta,
+                    const std::unordered_set<sta::Instance*>& cone,
+                    const std::unordered_set<const sta::Instance*>& staying,
+                    const std::unordered_set<const sta::Pin*>& kept_outputs);
+
+  // The required time of `path`, a path at the driver `output` of an output
+  // of the cut.
+  float at(sta::Vertex* output, sta::Path* path) const;
+
+ private:
+  // The earliest required time at the near end of `edge` over its arcs that
+  // a path with `tag` takes from `rf`.  Null when no arc has a path.  The
+  // far end of an edge `to_staying_gate` is an input of a gate that stays,
+  // and only the paths through the outputs that the gate keeps count.
+  std::optional<float> acrossEdge(sta::Edge* edge,
+                                  sta::Tag* tag,
+                                  const sta::RiseFall* rf,
+                                  bool to_staying_gate) const;
+  std::optional<float> throughKeptOutputs(sta::Vertex* input,
+                                          sta::Tag* tag,
+                                          const sta::RiseFall* rf) const;
+
+  sta::dbNetwork* network_;
+  sta::Sta* sta_;
+  sta::Graph* graph_;
+  sta::Search* search_;
+  const sta::DcalcAPIndex dcalc_ap_;
+  const std::unordered_set<sta::Instance*>& cone_;
+  const std::unordered_set<const sta::Instance*>& staying_;
+  const std::unordered_set<const sta::Pin*>& kept_outputs_;
+};
+
+void keepEarliest(std::optional<float>& earliest,
+                  const std::optional<float> required)
+{
+  if (required && (!earliest || *required < *earliest)) {
+    earliest = required;
+  }
+}
+
+CutOutputRequired::CutOutputRequired(
+    sta::dbNetwork* network,
+    sta::Sta* sta,
+    const std::unordered_set<sta::Instance*>& cone,
+    const std::unordered_set<const sta::Instance*>& staying,
+    const std::unordered_set<const sta::Pin*>& kept_outputs)
+    : network_(network),
+      sta_(sta),
+      graph_(sta->graph()),
+      search_(sta->search()),
+      dcalc_ap_(sta->cmdScene()->dcalcAnalysisPtIndex(sta::MinMax::max())),
+      cone_(cone),
+      staying_(staying),
+      kept_outputs_(kept_outputs)
+{
+}
+
+float CutOutputRequired::at(sta::Vertex* output, sta::Path* path) const
+{
+  const sta::RiseFall* rf = path->transition(sta_);
+  sta::Tag* tag = path->tag(sta_);
+  std::optional<float> external;
+  bool has_internal = false;
+  sta::VertexOutEdgeIterator edge_iter(output, graph_);
+  while (edge_iter.hasNext()) {
+    sta::Edge* edge = edge_iter.next();
+    sta::Instance* load = network_->instance(edge->to(graph_)->pin());
+    const bool in_cone = cone_.contains(load);
+    const bool stays = in_cone && staying_.contains(load);
+    has_internal |= in_cone;
+    if (in_cone && !stays) {
+      continue;
+    }
+    keepEarliest(external, acrossEdge(edge, tag, rf, stays));
+  }
+  // An output that only the cut reads, or only loads outside it, has the
+  // required time of its path.
+  return has_internal && external ? *external
+                                  : static_cast<float>(path->required());
+}
+
+std::optional<float> CutOutputRequired::acrossEdge(
+    sta::Edge* edge,
+    sta::Tag* tag,
+    const sta::RiseFall* rf,
+    const bool to_staying_gate) const
+{
+  sta::Vertex* to = edge->to(graph_);
+  std::optional<float> earliest;
+  for (sta::TimingArc* arc : edge->timingArcSet()->arcs()) {
+    if (arc->fromEdge()->asRiseFall() != rf) {
+      continue;
+    }
+    const sta::RiseFall* to_rf = arc->toEdge()->asRiseFall();
+    sta::Tag* to_tag = search_->thruTag(tag, edge, to_rf, nullptr);
+    if (!to_tag) {
+      continue;
+    }
+    std::optional<float> required;
+    if (to_staying_gate) {
+      required = throughKeptOutputs(to, to_tag, to_rf);
+    } else if (const sta::Path* path
+               = sta::Path::vertexPath(to, to_tag, sta_)) {
+      required = static_cast<float>(path->required());
+    }
+    if (required) {
+      const float delay
+          = static_cast<float>(graph_->arcDelay(edge, arc, dcalc_ap_));
+      keepEarliest(earliest, *required - delay);
+    }
+  }
+  return earliest;
+}
+
+std::optional<float> CutOutputRequired::throughKeptOutputs(
+    sta::Vertex* input,
+    sta::Tag* tag,
+    const sta::RiseFall* rf) const
+{
+  std::optional<float> earliest;
+  sta::VertexOutEdgeIterator edge_iter(input, graph_);
+  while (edge_iter.hasNext()) {
+    sta::Edge* edge = edge_iter.next();
+    if (kept_outputs_.contains(edge->to(graph_)->pin())) {
+      keepEarliest(earliest,
+                   acrossEdge(edge, tag, rf, /*to_staying_gate=*/false));
+    }
+  }
+  return earliest;
+}
+
+}  // namespace
+
 void populateCutTiming(sta::dbNetwork* network,
                        sta::Sta* sta,
                        acd::SynthesisProblem& problem,
                        const std::span<sta::Net*> roots,
                        const std::span<sta::Net*> leaves,
                        const std::unordered_set<sta::Instance*>& cone,
-                       const std::unordered_set<sta::Instance*>& staying)
+                       const std::unordered_set<const sta::Pin*>& kept_outputs)
 {
+  std::unordered_set<const sta::Instance*> staying;
+  for (const sta::Pin* output : kept_outputs) {
+    staying.insert(network->instance(output));
+  }
+
   sta::Graph* graph = sta->graph();
   sta::Search* search = sta->search();
   sta::GraphDelayCalc* graph_dcalc = sta->graphDelayCalc();
   const sta::Scene* scene = sta->cmdScene();
   const sta::MinMax* max = sta::MinMax::max();
 
-  const auto dcalc_ap = scene->dcalcAnalysisPtIndex(max);
-  auto poRequired = [&](sta::Vertex* po_v, sta::Path* po_path) -> float {
-    const float sta_req = (float) po_path->required();
-    const sta::RiseFall* cur_rf = po_path->transition(sta);
-    sta::Tag* po_tag = po_path->tag(sta);
-    float ext = std::numeric_limits<float>::infinity();
-    bool has_internal = false;
-    bool has_external = false;
-    sta::VertexOutEdgeIterator eit(po_v, graph);
-    while (eit.hasNext()) {
-      sta::Edge* edge = eit.next();
-      sta::Vertex* w = edge->to(graph);
-      if (cone.contains(network->instance(w->pin()))) {
-        has_internal = true;
-        continue;
-      }
-      for (sta::TimingArc* arc : edge->timingArcSet()->arcs()) {
-        if (arc->fromEdge()->asRiseFall() != cur_rf) {
-          continue;
-        }
-        const sta::RiseFall* to_rf = arc->toEdge()->asRiseFall();
-        sta::Tag* to_tag = search->thruTag(po_tag, edge, to_rf, nullptr);
-        if (!to_tag) {
-          continue;
-        }
-        sta::Path* sp = sta::Path::vertexPath(w, to_tag, sta);
-        if (!sp) {
-          continue;
-        }
-        ext = std::min(ext,
-                       (float) sp->required()
-                           - (float) graph->arcDelay(edge, arc, dcalc_ap));
-        has_external = true;
-      }
-    }
-    return (has_internal && has_external) ? ext : sta_req;
-  };
+  const CutOutputRequired output_required(
+      network, sta, cone, staying, kept_outputs);
 
   std::unordered_map<sta::Vertex*, int> vertex_po_index;
   assert(roots.size() == problem.numOutputs());
@@ -457,7 +572,7 @@ void populateCutTiming(sta::dbNetwork* network,
               continue;
             }
             if (cut_edge.po_index != -1) {
-              const float m = a0 - poRequired(w, wp);
+              const float m = a0 - output_required.at(w, wp);
               float& entry = slot.atExit(cut_edge.po_index, to_rf);
               entry = std::max(entry, m);
             }

@@ -3,6 +3,7 @@
 
 // The netlist that acd_resynth leaves behind.
 
+#include <algorithm>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "syn/synthesis.h"
 #include "tst/IntegratedFixture.h"
@@ -213,9 +215,10 @@ TEST_F(AcdResynth, AnInputOfAGateThatStaysIsTheStayingLoadOfItsNet)
   std::vector<sta::Net*> leaves = {net("qa"), net("qb"), net("qc"), net("qd")};
   const std::unordered_set<sta::Instance*> cone
       = {instance("u1"), instance("u2"), instance("g")};
-  const std::unordered_set<sta::Instance*> staying = {instance("g")};
+  const std::unordered_set<const sta::Pin*> kept_outputs
+      = {db_network_->dbToSta(block_->findInst("g")->findITerm("S"))};
   acd::populateCutTiming(
-      db_network_, sta_.get(), problem, roots, leaves, cone, staying);
+      db_network_, sta_.get(), problem, roots, leaves, cone, kept_outputs);
 
   const float pin_load = half_adder->findLibertyPort("A")
                              ->scenePort(sta_->cmdScene(), sta::MinMax::max())
@@ -225,6 +228,77 @@ TEST_F(AcdResynth, AnInputOfAGateThatStaysIsTheStayingLoadOfItsNet)
   EXPECT_NEAR(problem.output(1).external_load, 0, pin_load * 1e-3);
   EXPECT_EQ(problem.output(0).staying_load, 0);
   EXPECT_GT(problem.output(0).external_load, 0);
+}
+
+// The test fixture of the required time that a gate that stays puts on an
+// output of a cut.  Each copy of the design has a gate u2 and a half adder g
+// that reads it, and the cut is u2 with the carry output of g.
+class AcdStayingRequired : public AcdResynth
+{
+ protected:
+  void SetUp() override
+  {
+    readDesign("acd_resynth_staying_required.v",
+               "acd_resynth_staying_required",
+               /*hierarchy=*/false,
+               /*clock_period=*/1.0);
+    sta_->findRequireds();
+  }
+
+  // The budget that is left from the input qa of the copy to the net of u2,
+  // as an arrival time: the later, the tighter the required time of the net.
+  float budgetUsedAtU2(const std::string& copy)
+  {
+    sta::LibertyCell* half_adder = db_network_->findLibertyCell("HA_X1");
+    acd::GateNetwork cut;
+    cut.ninputs = 3;
+    cut.nodes.push_back({
+        .driver_port
+        = db_network_->findLibertyCell("AND2_X1")->findLibertyPort("ZN"),
+        .fanins = {{true, 0}, {true, 1}},
+    });
+    cut.nodes.push_back({
+        .driver_port = half_adder->findLibertyPort("CO"),
+        .fanins = {{false, 0}, {true, 2}},
+    });
+    cut.outs = {{false, 1}, {false, 0}};
+    acd::SynthesisProblem problem(acd::evaluateFunction(cut));
+
+    const auto net = [&](const std::string& name) {
+      return db_network_->dbToSta(block_->findNet(name.c_str()));
+    };
+    odb::dbInst* gate = block_->findInst(("u2_" + copy).c_str());
+    odb::dbInst* adder = block_->findInst(("g_" + copy).c_str());
+    std::vector<sta::Net*> roots = {net("n_co_" + copy), net("n2_" + copy)};
+    std::vector<sta::Net*> leaves = {net("qa"), net("qb"), net("qd")};
+    const std::unordered_set<sta::Instance*> cone
+        = {db_network_->dbToSta(gate), db_network_->dbToSta(adder)};
+    const std::unordered_set<const sta::Pin*> kept_outputs
+        = {db_network_->dbToSta(adder->findITerm("S"))};
+    acd::populateCutTiming(
+        db_network_, sta_.get(), problem, roots, leaves, cone, kept_outputs);
+
+    const acd::NodeArrivals& arrivals = problem.input(0).arrivals;
+    return std::max(arrivals.atTransition(sta::RiseFall::rise())
+                        .atExit(1, sta::RiseFall::rise()),
+                    arrivals.atTransition(sta::RiseFall::fall())
+                        .atExit(1, sta::RiseFall::fall()));
+  }
+};
+
+// The half adder is the only reader of u2.  Its carry output is replaced
+// with the cut, so the paths through the carry put no required time on the
+// net of u2: the long carry path of x leaves it the budget of y.
+TEST_F(AcdStayingRequired, ACarryThatIsReplacedPutsNoRequiredTimeOnItsInput)
+{
+  EXPECT_FLOAT_EQ(budgetUsedAtU2("x"), budgetUsedAtU2("y"));
+}
+
+// A flop reads u2 as well.  The half adder stays for its sum output, so the
+// long sum path of z leaves the net of u2 less budget than that of w.
+TEST_F(AcdStayingRequired, ASumThatStaysPutsItsRequiredTimeOnItsInput)
+{
+  EXPECT_GT(budgetUsedAtU2("z"), budgetUsedAtU2("w"));
 }
 
 }  // namespace

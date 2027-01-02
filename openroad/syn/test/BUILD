@@ -164,6 +164,7 @@ cc_test(
     srcs = ["acd_resynth_test.cc"],
     data = [
         "acd_resynth_half_adder.v",
+        "acd_resynth_staying_required.v",
         "gcd.v",
     ],
     deps = [

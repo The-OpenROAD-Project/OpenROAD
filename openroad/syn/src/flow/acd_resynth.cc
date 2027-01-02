@@ -1163,7 +1163,7 @@ std::string Resynthesis::formatGateNetwork(
   return text;
 }
 
-std::unordered_set<sta::Instance*> Resynthesis::stayingGates(
+std::unordered_set<const sta::Pin*> Resynthesis::keptOutputs(
     const std::vector<odb::dbInst*>& cone,
     const GateNetwork& net)
 {
@@ -1172,17 +1172,16 @@ std::unordered_set<sta::Instance*> Resynthesis::stayingGates(
     replaced.insert(node.driver_pin);
   }
 
-  std::unordered_set<sta::Instance*> staying;
+  std::unordered_set<const sta::Pin*> kept;
   for (odb::dbInst* inst : cone) {
     for (odb::dbITerm* output : inst->getITerms()) {
-      if (isSignalOutput(output)
-          && !replaced.contains(db_network_->dbToSta(output))) {
-        staying.insert(db_network_->dbToSta(inst));
-        break;
+      const sta::Pin* pin = db_network_->dbToSta(output);
+      if (isSignalOutput(output) && !replaced.contains(pin)) {
+        kept.insert(pin);
       }
     }
   }
-  return staying;
+  return kept;
 }
 
 void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
@@ -1218,7 +1217,7 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
                         root_nets,
                         leaf_nets,
                         cone_set,
-                        stayingGates(cone, orig_net));
+                        keptOutputs(cone, orig_net));
     }
   }
 

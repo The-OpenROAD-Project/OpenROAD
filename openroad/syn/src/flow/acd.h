@@ -286,14 +286,14 @@ float networkSlack(utl::Logger* logger,
                    const sta::Scene* corner,
                    const float fixed_slew[2]);
 
-// `staying` holds the instances of `cone` that are not removed with it: each
-// keeps an output that the cut does not replace.
+// `kept_outputs` holds the output pins of the instances of `cone` that the
+// cut does not replace.  An instance with one is not removed with the cut.
 void populateCutTiming(sta::dbNetwork* network,
                        sta::Sta* sta,
                        acd::SynthesisProblem& problem,
                        const std::span<sta::Net*> roots,
                        const std::span<sta::Net*> leaves,
                        const std::unordered_set<sta::Instance*>& cone,
-                       const std::unordered_set<sta::Instance*>& staying);
+                       const std::unordered_set<const sta::Pin*>& kept_outputs);
 
 }  // namespace syn::acd
