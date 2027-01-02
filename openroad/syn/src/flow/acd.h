@@ -142,6 +142,9 @@ class SynthesisProblem
   struct PrimaryOutput
   {
     float external_load = 0;
+    // The load of the input pins of the gates of the cut that stay when it
+    // is replaced.  It is not part of external_load.
+    float staying_load = 0;
     bool critical = false;
     double criticality = 0.0;
   };
@@ -283,11 +286,14 @@ float networkSlack(utl::Logger* logger,
                    const sta::Scene* corner,
                    const float fixed_slew[2]);
 
+// `staying` holds the instances of `cone` that are not removed with it: each
+// keeps an output that the cut does not replace.
 void populateCutTiming(sta::dbNetwork* network,
                        sta::Sta* sta,
                        acd::SynthesisProblem& problem,
                        const std::span<sta::Net*> roots,
                        const std::span<sta::Net*> leaves,
-                       const std::unordered_set<sta::Instance*>& cone);
+                       const std::unordered_set<sta::Instance*>& cone,
+                       const std::unordered_set<sta::Instance*>& staying);
 
 }  // namespace syn::acd

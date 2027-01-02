@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2027-2027, The OpenROAD Authors
+// Copyright (c) 2027, The OpenROAD Authors
 
 // The netlist that acd_resynth leaves behind.
 
 #include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -13,6 +15,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Units.hh"
 #include "syn/synthesis.h"
@@ -170,6 +173,58 @@ TEST_F(AcdResynth, AGateReadByATwoOutputGateThatStaysKeepsItsNetDriven)
   ASSERT_NE(read_net, nullptr);
   EXPECT_NE(read_net->getFirstOutput(), nullptr);
   expectOneDriverOnEachLoadedNet();
+}
+
+// The cut of the two gates and the carry output of the half adder.  The half
+// adder stays for its sum output, so its input on the net of the second gate
+// is the staying load of that output of the cut, and no part of the load
+// that a gate outside the cut puts on it.
+TEST_F(AcdResynth, AnInputOfAGateThatStaysIsTheStayingLoadOfItsNet)
+{
+  readDesign("acd_resynth_half_adder.v",
+             "acd_resynth_half_adder",
+             /*hierarchy=*/false,
+             /*clock_period=*/0.15);
+  sta_->findRequireds();
+
+  sta::LibertyPort* and_out
+      = db_network_->findLibertyCell("AND2_X1")->findLibertyPort("ZN");
+  sta::LibertyCell* half_adder = db_network_->findLibertyCell("HA_X1");
+  acd::GateNetwork cut;
+  cut.ninputs = 4;
+  cut.nodes.push_back(
+      {.driver_port = and_out, .fanins = {{true, 0}, {true, 1}}});
+  cut.nodes.push_back(
+      {.driver_port = and_out, .fanins = {{false, 0}, {true, 2}}});
+  cut.nodes.push_back({
+      .driver_port = half_adder->findLibertyPort("CO"),
+      .fanins = {{false, 1}, {true, 3}},
+  });
+  cut.outs = {{false, 2}, {false, 1}};
+  acd::SynthesisProblem problem(acd::evaluateFunction(cut));
+
+  const auto net = [&](const char* name) {
+    return db_network_->dbToSta(block_->findNet(name));
+  };
+  const auto instance = [&](const char* name) {
+    return db_network_->dbToSta(block_->findInst(name));
+  };
+  std::vector<sta::Net*> roots = {net("n_co"), net("n2")};
+  std::vector<sta::Net*> leaves = {net("qa"), net("qb"), net("qc"), net("qd")};
+  const std::unordered_set<sta::Instance*> cone
+      = {instance("u1"), instance("u2"), instance("g")};
+  const std::unordered_set<sta::Instance*> staying = {instance("g")};
+  acd::populateCutTiming(
+      db_network_, sta_.get(), problem, roots, leaves, cone, staying);
+
+  const float pin_load = half_adder->findLibertyPort("A")
+                             ->scenePort(sta_->cmdScene(), sta::MinMax::max())
+                             ->capacitance();
+  EXPECT_GT(pin_load, 0);
+  EXPECT_FLOAT_EQ(problem.output(1).staying_load, pin_load);
+  EXPECT_NEAR(problem.output(1).external_load, 0, pin_load * 1e-3);
+  EXPECT_EQ(problem.output(0).staying_load, 0);
+  EXPECT_GT(problem.output(0).external_load, 0);
 }
 
 }  // namespace

@@ -278,7 +278,8 @@ void populateCutTiming(sta::dbNetwork* network,
                        acd::SynthesisProblem& problem,
                        const std::span<sta::Net*> roots,
                        const std::span<sta::Net*> leaves,
-                       const std::unordered_set<sta::Instance*>& cone)
+                       const std::unordered_set<sta::Instance*>& cone,
+                       const std::unordered_set<sta::Instance*>& staying)
 {
   sta::Graph* graph = sta->graph();
   sta::Search* search = sta->search();
@@ -337,6 +338,7 @@ void populateCutTiming(sta::dbNetwork* network,
     vertex_po_index[graph->pinDrvrVertex(pin)] = i;
 
     float load = graph_dcalc->loadCap(pin, scene, max);
+    float staying_load = 0;
     auto pin_iter = std::unique_ptr<sta::NetConnectedPinIterator>(
         network->connectedPinIterator(roots[i]));
     while (pin_iter->hasNext()) {
@@ -345,11 +347,16 @@ void populateCutTiming(sta::dbNetwork* network,
       sta::Instance* instance = network->instance(conntected_pin);
       if (instance && cone.contains(instance) && port
           && port->direction()->isInput()) {
-        load -= port->scenePort(scene, max)->capacitance();
+        const float pin_load = port->scenePort(scene, max)->capacitance();
+        load -= pin_load;
+        if (staying.contains(instance)) {
+          staying_load += pin_load;
+        }
       }
     }
 
     problem.output(i).external_load = load;
+    problem.output(i).staying_load = staying_load;
   }
 
   // Up front, we build an index of out-edges contained in the cut.
