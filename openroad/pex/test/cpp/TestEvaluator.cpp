@@ -1050,6 +1050,147 @@ TEST(Evaluator, GatherHoldsWhatCounts)
   EXPECT_TRUE(std::ranges::find(near, kPastOffLine) == near.end());
 }
 
+// A pad on a wire of its net is estimated along the wire, whichever way the
+// pad is longer: its parts beside the wire widen the wire there, and only an
+// end of it past the wire's is a line end. The constant model gives 10 per µm
+// of wire at any width and 0.5 per line end.
+TEST(Evaluator, PadTakesItsWiresAxis)
+{
+  const fsv::Stack stack = twoLayers();
+  const Model model = constantModel();
+  {
+    // A pad 0.26 along a wire and 0.4 across it, in the middle: the wire's
+    // two ends are the only ones, and the pad counts its 0.26 of the wire.
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(target, {.lo = {4.87, -0.1, 1}, .hi = {5.13, 0.3, 2}});
+    const NetEstimate est = estimate(geometry, stack, model, target);
+    EXPECT_EQ(est.wires, 2);
+    EXPECT_EQ(est.ends, 2);
+    EXPECT_NEAR(est.ground, (10 * 10) + (2 * 0.5), 1e-9);
+  }
+  {
+    // The same with the pad as long along the wire as the wire is wide: the
+    // pad, wider across the wire, still counts their overlap, once.
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(target, {.lo = {4.9, -0.08, 1}, .hi = {5.1, 0.28, 2}});
+    const NetEstimate est = estimate(geometry, stack, model, target);
+    EXPECT_EQ(est.ends, 2);
+    EXPECT_NEAR(est.ground, (10 * 10) + (2 * 0.5), 1e-9);
+  }
+  {
+    // A square pad over a wire's end and 0.05 past it: the pad's far end is
+    // the one line end there.
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(target, {.lo = {9.75, -0.05, 1}, .hi = {10.05, 0.25, 2}});
+    const NetEstimate est = estimate(geometry, stack, model, target);
+    EXPECT_EQ(est.ends, 2);
+    EXPECT_NEAR(est.ground, (10 * 10.05) + (2 * 0.5), 1e-9);
+  }
+  {
+    // With a second wire of the net leaving the pad the other way, the pad
+    // keeps its own long axis, and its end away from that wire is a line
+    // end: the wires' three and the pad's one.
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(target, {.lo = {4.9, 0, 1}, .hi = {5.1, 5, 2}});
+    geometry.addBox(target, {.lo = {4.87, -0.1, 1}, .hi = {5.13, 0.3, 2}});
+    const NetEstimate est = estimate(geometry, stack, model, target);
+    EXPECT_EQ(est.ends, 4);
+  }
+  {
+    // A pin is not a wire: a pad on its net's pin alone keeps its own long
+    // axis and both its ends.
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    const int pins = geometry.addNet("a pins");
+    geometry.addBox(pins, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(target, {.lo = {4.87, -0.1, 1}, .hi = {5.13, 0.3, 2}});
+    const NetEstimate est
+        = estimate(geometry, stack, model, target, {}, kEstimateDbu, pins);
+    EXPECT_EQ(est.wires, 1);
+    EXPECT_EQ(est.ends, 2);
+  }
+}
+
+// A pad and a wire of a net that end together have one line end between
+// them: the pad's when it is wider than the wire, else the wire's.
+TEST(Evaluator, PadAndWireEndingTogetherKeepOneEnd)
+{
+  const fsv::Stack stack = twoLayers();
+  const Model model = constantModel();
+  for (const double pad_side : {-0.03, 0.0}) {
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    // 0.3 along the wire up to its end, and 0.26 or 0.2 across it.
+    geometry.addBox(target,
+                    {.lo = {9.7, pad_side, 1}, .hi = {10, 0.2 - pad_side, 2}});
+    const NetEstimate est = estimate(geometry, stack, model, target);
+    EXPECT_EQ(est.ends, 2) << pad_side;
+    EXPECT_NEAR(est.ground, (10 * 10) + (2 * 0.5), 1e-9) << pad_side;
+  }
+}
+
+// A pad estimated along its wire gathers along the wire too: a crossing
+// past the pad's end over the wire's line counts for it, from the boxes
+// gathered as from every box.
+TEST(Evaluator, GatherFollowsAPadsAxis)
+{
+  const fsv::Stack stack = twoLayers();
+  const Model model = constantModel();
+  const Evaluator evaluator(stack, model, 1000);
+  enum
+  {
+    kWire,
+    kPad,
+    kPastOnLine,
+    kFacing,
+  };
+  const std::vector<EvalBox> boxes{
+      // A wire along x and a pad over its end, longer across the wire.
+      {.net = 0, .layer = 0, .rect = odb::Rect(0, 0, 4000, 200)},
+      {.net = 0, .layer = 0, .rect = odb::Rect(3900, -100, 4160, 300)},
+      // Past the pad along the wire: a crossing on the next layer, and a
+      // wire facing the pad's end.
+      {.net = 1, .layer = 1, .rect = odb::Rect(6000, -5000, 7000, 5000)},
+      {.net = 2, .layer = 0, .rect = odb::Rect(4500, 0, 8000, 200)},
+  };
+  auto all = [&](int, std::vector<int>& out) {
+    for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
+      out.push_back(i);
+    }
+  };
+  EveryBox around(boxes);
+  auto gathered = [&](const int box, std::vector<int>& out) {
+    evaluator.gather(boxes, box, around, out);
+  };
+  std::vector<Contribution> from_all;
+  std::vector<Contribution> from_gathered;
+  evaluator.evaluate(boxes, {kPad}, all, from_all);
+  evaluator.evaluate(boxes, {kPad}, gathered, from_gathered);
+  ASSERT_EQ(from_all.size(), from_gathered.size());
+  std::map<int, double> by_box;
+  for (size_t i = 0; i < from_all.size(); i++) {
+    EXPECT_EQ(from_all[i].other, from_gathered[i].other);
+    EXPECT_EQ(from_all[i].source, from_gathered[i].source);
+    EXPECT_EQ(from_all[i].value, from_gathered[i].value);
+    // A part of the pad lies at the pad's center along its own long axis.
+    EXPECT_EQ(from_all[i].at, 100);
+    if (from_all[i].other >= 0) {
+      by_box[from_all[i].other] += from_all[i].value;
+    }
+  }
+  EXPECT_GT(by_box[kPastOnLine], 0);
+  EXPECT_GT(by_box[kFacing], 0);
+}
+
 // A via stack's overlapping pads become their bounding box; a wire, a pad
 // of another net or layer, and a pad that would leave much of the box
 // empty stay as they are.
