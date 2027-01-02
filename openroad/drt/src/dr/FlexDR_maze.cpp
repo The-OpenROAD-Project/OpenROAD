@@ -26,6 +26,7 @@
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
 #include "db/gcObj/gcPin.h"
+#include "db/gcObj/gcShape.h"
 #include "db/infra/frBox.h"
 #include "db/infra/frSegStyle.h"
 #include "db/obj/frAccess.h"
@@ -1707,11 +1708,29 @@ void FlexDRWorker::mazeNetEnd(drNet* net)
   gridGraph_.setWrongWayWatermarkMultiplier(1.0f);
 }
 
+// Returns the merged checker polygon on `layer_num` containing `origin`, if
+// `gc_net` has one.
+static const drc::gcPolygon* findPatchPolygon(drc::gcNet* gc_net,
+                                              const frLayerNum layer_num,
+                                              const odb::Point& origin)
+{
+  const gtl::point_data<frCoord> pt(origin.x(), origin.y());
+  for (const auto& pin : gc_net->getPins(layer_num)) {
+    const drc::gcPolygon* poly = pin->getPolygon();
+    if (gtl::contains(*poly, pt)) {
+      return poly;
+    }
+  }
+  return nullptr;
+}
+
 // Returns the origin nearest to `origin` of a via of `net` that has metal on
-// `layer_num`, if there is one.
-static std::optional<odb::Point> nearestViaOrigin(const drNet* net,
-                                                  const frLayerNum layer_num,
-                                                  const odb::Point& origin)
+// `layer_num` and lies in `patch_poly`, if there is one.
+static std::optional<odb::Point> nearestViaOrigin(
+    const drNet* net,
+    const frLayerNum layer_num,
+    const odb::Point& origin,
+    const drc::gcPolygon& patch_poly)
 {
   std::optional<odb::Point> nearest;
   frSquaredDistance nearest_dist
@@ -1729,10 +1748,16 @@ static std::optional<odb::Point> nearestViaOrigin(const drNet* net,
     const odb::Point via_origin = via->getOrigin();
     const frSquaredDistance dist
         = odb::Point::squaredDistance(origin, via_origin);
-    if (dist < nearest_dist) {
-      nearest_dist = dist;
-      nearest = via_origin;
+    if (dist >= nearest_dist) {
+      continue;
     }
+    if (!gtl::contains(
+            patch_poly,
+            gtl::point_data<frCoord>(via_origin.x(), via_origin.y()))) {
+      continue;
+    }
+    nearest_dist = dist;
+    nearest = via_origin;
   }
   return nearest;
 }
@@ -1749,35 +1774,48 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
     if (!net) {
       logger_->error(utl::DRT, 407, "pwire with no net");
     }
-    net->setModified(true);
     auto tmp_pwire = std::make_unique<drPatchWire>();
     tmp_pwire->setLayerNum(pwire->getLayerNum());
     tmp_pwire->setOrigin(pwire->getOrigin());
     tmp_pwire->setOffsetBox(pwire->getOffsetBox());
     if (!valid_indices.empty()) {
-      // Find closest path point
+      const odb::Point origin = pwire->getOrigin();
+      const auto box = pwire->getOffsetBox();
+      const drc::gcPolygon* patch_poly = findPatchPolygon(
+          gcWorker_->getNet(net->getFrNet()), pwire->getLayerNum(), origin);
+      if (!patch_poly) {
+        gcWorker_->updateDRNet(net);
+        continue;
+      }
+      // Find the closest path point in the same merged polygon as the patch, so
+      // a patch on a sibling subnet or a disconnected external stub is not
+      // anchored onto an unrelated part of the path.
       odb::Point closest;
       frSquaredDistance closest_dist
           = std::numeric_limits<frSquaredDistance>::max();
-      const odb::Point origin = pwire->getOrigin();
-      auto box = pwire->getOffsetBox();
       for (auto p : valid_indices) {
         if (gridGraph_.getLayerNum(p.z()) != pwire->getLayerNum()) {
           continue;
         }
         odb::Point pp;
         gridGraph_.getPoint(pp, p.x(), p.y());
-        frSquaredDistance path_length = odb::Point::squaredDistance(origin, pp);
-        if (path_length < closest_dist) {
-          closest_dist = path_length;
-          closest = pp;
+        const frSquaredDistance path_length
+            = odb::Point::squaredDistance(origin, pp);
+        if (path_length >= closest_dist) {
+          continue;
         }
+        if (!gtl::contains(*patch_poly,
+                           gtl::point_data<frCoord>(pp.x(), pp.y()))) {
+          continue;
+        }
+        closest_dist = path_length;
+        closest = pp;
       }
       if (closest_dist == std::numeric_limits<frSquaredDistance>::max()) {
         // A via stack has path points only at its two ends, so a patch on a
         // layer in between is placed at the nearest via instead.
         const std::optional<odb::Point> via_origin
-            = nearestViaOrigin(net, pwire->getLayerNum(), origin);
+            = nearestViaOrigin(net, pwire->getLayerNum(), origin, *patch_poly);
         if (!via_origin) {
           // The checker holds this patch in its copy of the net. It must
           // rebuild the net from the shapes kept here.
@@ -1793,6 +1831,7 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
                     origin.getX() - closest.getX() + box.xMax(),
                     origin.getY() - closest.getY() + box.yMax()));
     }
+    net->setModified(true);
     tmp_pwire->addToNet(net);
     std::unique_ptr<drConnFig> tmp(std::move(tmp_pwire));
     addPathCost(tmp.get());
@@ -2118,11 +2157,13 @@ void FlexDRWorker::route_queue_main(std::queue<RouteQueueEntry>& rerouteQueue)
         gcWorker_->updateDRNet(net);
         gcWorker_->setEnableSurgicalFix(true);
         gcWorker_->main();
-        modEolCosts_poly(gcWorker_->getTargetNet(), ModCostType::addRouteShape);
         // write back GC patches
         drNet* currNet = net;
         writeGCPatchesToDRWorker(currNet, paths);
         gcWorker_->clearPWires();
+        // Rebuild any net whose patch was skipped before adding EOL cost.
+        gcWorker_->updateGCWorker();
+        modEolCosts_poly(gcWorker_->getTargetNet(), ModCostType::addRouteShape);
         if (getDRIter() >= beginDebugIter
             && !getGCWorker()->getMarkers().empty()) {
           logger_->info(DRT,
