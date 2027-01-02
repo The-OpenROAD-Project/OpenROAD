@@ -132,7 +132,6 @@ cc_library(
         "include/db_sta/LevelizedNldmTimer.hh",
     ],
     additional_compiler_inputs = [
-        "//bazel/gpu:cuda_placement_new.h",
         "@cuda_local//:compiler_inputs",
     ],
     copts = CUDA_COPTS,

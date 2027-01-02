@@ -49,9 +49,6 @@ CUDA_ARCH_COPTS = select(
 CUDA_COPTS = CUDA_TOOLKIT_COPTS + CUDA_ARCH_COPTS + [
     # Disable device FMA for bit-stability (Clang CUDA defaults to fp-contract=fast).
     "-ffp-contract=off",
-    # Provide __host__ __device__ placement new/delete for libc++ (requires additional_compiler_inputs).
-    "-include",
-    "$(location //bazel/gpu:cuda_placement_new.h)",
 ] + select({
     # Required by Kokkos OpenMP host headers, matching //openroad/gpl:gpl_impl.
     "@kokkos//:openmp": ["-fopenmp"],
