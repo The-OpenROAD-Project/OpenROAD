@@ -99,6 +99,26 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "TestIsolationClampValue",
+    size = "small",
+    srcs = ["cpp/TestIsolationClampValue.cc"],
+    data = [
+        "data/isolation/isolation_cells.lib",
+        "data/sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/odb/src/db",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:sky130_fixture",
+        "//openroad/upf",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 man_tcl_check_test(
     name = "upf_man_tcl_check",
     module = "upf",

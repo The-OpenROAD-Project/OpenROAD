@@ -388,13 +388,14 @@ static bool build_domain_hierarchy(
   return true;
 }
 
+// Gives the value that the cell clamps its output to, and whether the
+// control signal has to be inverted for the cell's enable pin.
 static bool check_isolation_match(sta::FuncExpr* func,
                                   sta::LibertyPort* enable,
                                   bool sense,
-                                  bool clamp_val,
                                   utl::Logger* logger,
                                   bool& invert_control,
-                                  bool& invert_output)
+                                  bool& cell_clamp_val)
 {
   bool enable_is_left = (func->left() && func->left()->hasPort(enable));
   bool enable_is_right = (func->right() && func->right()->hasPort(enable));
@@ -409,11 +410,11 @@ static bool check_isolation_match(sta::FuncExpr* func,
 
   switch (func->op()) {
     case sta::FuncExpr::Op::or_:
-      invert_output = !clamp_val;
+      cell_clamp_val = true;
       invert_control = !new_enable_sense;
       break;
     case sta::FuncExpr::Op::and_:
-      invert_output = clamp_val;
+      cell_clamp_val = false;
       invert_control = new_enable_sense;
       break;
     default:
@@ -606,7 +607,6 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
                                     odb::dbMTerm*& enable_term,
                                     odb::dbMTerm*& data_term,
                                     odb::dbMTerm*& output_term,
-                                    bool& invert_output,
                                     bool& invert_control)
 
 {
@@ -623,6 +623,8 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
 
   // Search for the most appropriate isolation cell
   float smallest_area = std::numeric_limits<float>::max();
+  bool found_clamp_value = false;
+  bool found_other_clamp_value = false;
   float inverter_area = 0;
   if (inverter_m) {
     inverter_area = inverter_m->getArea();
@@ -668,33 +670,33 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
       continue;
     }
 
-    // Determine if an inverter is needed for the control pin & output
-    bool tmp_invert_output = false;
+    // Determine if an inverter is needed for the control pin
     bool tmp_invert_control = false;
+    bool cell_clamp_val = false;
     bool matched = check_isolation_match(tmp_out_lib_port->function(),
                                          tmp_enable_lib_port,
                                          isolation_sense,
-                                         isolation_clamp_val,
                                          logger,
                                          tmp_invert_control,
-                                         tmp_invert_output);
+                                         cell_clamp_val);
     if (!matched) {
       continue;
     }
+    // An inverter on the output would give the clamp value, and would also
+    // invert the signal while the domain is on.
+    if (cell_clamp_val != isolation_clamp_val) {
+      found_other_clamp_value = true;
+      continue;
+    }
+    found_clamp_value = true;
 
     // Update the smallest_area
     float tmp_area = liberty_cell->area();
-    if (tmp_invert_control || tmp_invert_output) {
+    if (tmp_invert_control) {
       if (!inverter_m) {
         continue;
       }
-
-      if (tmp_invert_control) {
-        tmp_area += inverter_area;
-      }
-      if (tmp_invert_output) {
-        tmp_area += inverter_area;
-      }
+      tmp_area += inverter_area;
     }
 
     if (tmp_area < smallest_area) {
@@ -704,11 +706,18 @@ static bool find_smallest_isolation(sta::dbNetwork* network,
       data_term = tmp_data_term;
       output_term = tmp_output_term;
       invert_control = tmp_invert_control;
-      invert_output = tmp_invert_output;
     }
   }
 
   if (smallest_area == std::numeric_limits<float>::max()) {
+    if (found_other_clamp_value && !found_clamp_value) {
+      logger->error(utl::UPF,
+                    79,
+                    "Isolation {} has clamp value {}, and none of its cells "
+                    "clamps its output to that value.",
+                    iso->getName(),
+                    isolation_clamp_val ? 1 : 0);
+    }
     logger->warn(utl::UPF,
                  25,
                  "Isolation {} cells defined, but can't find any in the lib.",
@@ -727,7 +736,6 @@ static bool insert_isolation_cell(odb::dbBlock* block,
                                   odb::dbMTerm* data_term,
                                   odb::dbMTerm* output_term,
                                   odb::dbMaster* smallest_iso_m,
-                                  bool invert_output,
                                   bool invert_control,
                                   odb::dbMaster* inverter_m,
                                   odb::dbMTerm* input_m,
@@ -750,25 +758,7 @@ static bool insert_isolation_cell(odb::dbBlock* block,
   auto data_iterm = isolation_inst->getITerm(data_term);
   auto output_iterm = isolation_inst->getITerm(output_term);
 
-  if (invert_output) {
-    std::string inv_name = isolation_inst->getName() + "_inv_out";
-    auto inv_inst = odb::dbInst::create(block, inverter_m, inv_name.c_str());
-
-    // connect output of inverter to output net connected to the instance
-    // outside of this power domain
-    inv_inst->getITerm(output_m)->connect(output_net);
-
-    auto inverted_out_net = odb::dbNet::create(block, inv_name.c_str());
-    // connect new net to output of isolation and input of inverter
-    inv_inst->getITerm(input_m)->connect(inverted_out_net);
-    output_iterm->connect(inverted_out_net);
-
-    if (target_group) {
-      target_group->addInst(inv_inst);
-    }
-  } else {
-    output_iterm->connect(output_net);
-  }
+  output_iterm->connect(output_net);
 
   if (invert_control) {
     std::string inv_name = isolation_inst->getName() + "_inv_control";
@@ -1007,7 +997,7 @@ static odb::dbNet* isolate_crossing(const DomainCrossing& crossing,
   odb::dbMTerm* data_term = nullptr;
   odb::dbMTerm* output_term = nullptr;
   odb::dbMaster* smallest_iso_m = nullptr;
-  bool invert_output, invert_control;
+  bool invert_control;
 
   if (!find_smallest_isolation(network,
                                logger,
@@ -1017,7 +1007,6 @@ static odb::dbNet* isolate_crossing(const DomainCrossing& crossing,
                                enable_term,
                                data_term,
                                output_term,
-                               invert_output,
                                invert_control)) {
     return net;
   }
@@ -1086,7 +1075,6 @@ static odb::dbNet* isolate_crossing(const DomainCrossing& crossing,
                         data_term,
                         output_term,
                         smallest_iso_m,
-                        invert_output,
                         invert_control,
                         inverter_m,
                         input_m,

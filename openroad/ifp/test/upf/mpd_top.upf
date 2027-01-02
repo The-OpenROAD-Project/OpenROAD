@@ -99,10 +99,10 @@ use_interface_cell PD_D2 \
 use_interface_cell PD_D3 \
   -domain PD_D3 \
   -strategy iso_d_3 \
-  -lib_cells {sky130_fd_sc_hd__lpflow_inputiso0n_1}
+  -lib_cells {sky130_fd_sc_hd__lpflow_inputiso1n_1}
 
 
 use_interface_cell PD_D4 \
   -domain PD_D4 \
   -strategy iso_d_4 \
-  -lib_cells {sky130_fd_sc_hd__lpflow_inputiso0n_1}
+  -lib_cells {sky130_fd_sc_hd__lpflow_inputiso1n_1}
