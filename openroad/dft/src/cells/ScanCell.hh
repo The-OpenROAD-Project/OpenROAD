@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "ScanPin.hh"
+#include "Utils.hh"
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
@@ -91,6 +92,7 @@ class ScanCell
                    driver_net->getName(),
                    GetTermName(load));
         load->connect(driver_net);
+        utils::ConnectInHierarchy(driver_net, driver, load);
         return;
       }
       odb::dbNet* load_net = load->getNet();
@@ -104,6 +106,7 @@ class ScanCell
                    GetTermName(driver),
                    load_net->getName());
         driver->connect(load_net);
+        utils::ConnectInHierarchy(load_net, driver, load);
         return;
       }
     }
@@ -130,6 +133,7 @@ class ScanCell
                driver_net->getName(),
                GetTermName(load));
     load->connect(driver_net);
+    utils::ConnectInHierarchy(driver_net, driver, load);
   }
 
   // Helpers to get the name in a generic way from a BTerm and ITerm

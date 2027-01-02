@@ -186,15 +186,68 @@ The `DESTDIR` variable has no Bazel equivalent.
 
 ## Build with Prebuilt Binaries
 
-Prebuilt Linux x86_64 binaries of OpenROAD are published on [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases) as quarterly releases and daily pre-releases.
+Prebuilt Linux x86_64 binaries of OpenROAD are published on [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases) as daily `master` releases and quarterly tagged releases.
 Each release includes a `.deb` package, an `.rpm` package, a `.tar.gz` archive, and a `SHA256SUMS` file.
-For daily pre-releases, the `.deb` and `.tar.gz` filenames keep hyphens in the version (for example, `openroad_26Q4-4713-gc17e13f496_amd64.deb`), while the `.rpm` filename uses a dot between the commit count and `g<sha>` (for example, `openroad-26Q4-4713.gc17e13f496.x86_64.rpm`).
+For daily releases, the `.deb` and `.tar.gz` filenames keep hyphens in the version (for example, `openroad_26Q4-4713-gc17e13f496_amd64.deb`), while the `.rpm` filename uses a dot between the commit count and `g<sha>` (for example, `openroad-26Q4-4713.gc17e13f496.x86_64.rpm`).
 Quarterly `.rpm` packages append `-1` as the release number (for example, `openroad-26Q4-1.x86_64.rpm`).
 
-Verify the download checksum with `SHA256SUMS` before installing (`--ignore-missing` lets you verify a single downloaded package):
+### Install with one command
+
+This command shows a menu that asks where to install the newest OpenROAD release:
+
+```shell
+curl -fsSL https://packages.openroad.tools/install.sh | bash
+```
+
+- Choice 1 (default) installs the package for all users, in `/usr`.
+  It uses `sudo`, and the package manager installs the system libraries that OpenROAD needs.
+  On Rocky Linux 8, it installs `epel-release` if no enabled repository provides `xcb-util-cursor`.
+  On RHEL 8, enable EPEL 8 (or a mirror that provides `xcb-util-cursor`) before you run the script.
+  It works on the systems in the "Prebuilt Binaries" column of [Supported Operating Systems](../index.md#supported-operating-systems).
+- Choice 2 installs only for you, in `~/.local`, without `sudo`.
+  It works on Linux x86_64 with glibc 2.28 or later.
+  If system libraries are missing, the script lists them and stops before the download.
+  On the supported systems, it also shows the command that installs them.
+  If `~/.local/bin` is not already on `PATH` (for example, in a fresh Debian or Ubuntu shell), add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.profile` and run it in the current shell or open a new terminal.
+
+To select choice 2 without the menu, run:
+
+```shell
+curl -fsSL https://packages.openroad.tools/install.sh | bash -s user
+```
+
+Add options after `bash -s user` or `bash -s --`:
+
+| Option | Effect |
+| --- | --- |
+| `--version <tag>` | Install a specific release, for example `26Q4-4713-gc17e13f496` or `27Q1`. |
+| `--yes` | Ask nothing, for example in CI. Without `user`, install for all users. |
+| `--dry-run` | Check prerequisites, print the commands, and install nothing. |
+
+To upgrade later, run your chosen install command again.
+
+In a container or a CI job, download the script first so that a failed download stops with an error.
+Minimal Debian and Ubuntu containers need `curl` and `ca-certificates` installed first.
+These commands install the newest release for all users:
+
+```shell
+curl -fsSL https://packages.openroad.tools/install.sh -o install.sh
+bash install.sh --yes
+```
+
+### Install a downloaded package
+
+Place `SHA256SUMS` and the downloaded package in the same directory, then verify the checksum before installing (`--ignore-missing` lets you verify a single package):
 
 ```shell
 sha256sum -c --ignore-missing SHA256SUMS
+```
+
+To check that the OpenROAD repository built a package, use [GitHub CLI](https://cli.github.com) `gh` 2.49 or later (older distribution packages, such as `gh` 2.46, lack the `attestation` command) and authenticate with `gh auth login` or `GH_TOKEN`.
+Releases published before attestation support was added have no attestation.
+
+```shell
+gh attestation verify openroad_<version>_amd64.deb -R The-OpenROAD-Project/OpenROAD
 ```
 
 On Debian 12 and 13, and Ubuntu 22.04, 24.04, and 26.04, install the `.deb` package:
@@ -211,17 +264,9 @@ On RHEL or Rocky Linux 8, enable EPEL first so `xcb-util-cursor` is available (o
 sudo dnf install ./openroad-<rpm-version>.x86_64.rpm
 ```
 
-On other Linux x86_64 systems, extract the `.tar.gz` archive into `~/.local` without `sudo` and add `$HOME/.local/bin` to `PATH`:
-
-```shell
-mkdir -p ~/.local
-tar --no-overwrite-dir --strip-components=1 -xzf openroad-<version>-linux-x86_64.tar.gz -C ~/.local
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.profile` to make `openroad` available in new shells without `sudo`.
-Even CLI commands such as `openroad -version` still require the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries on the host.
-If you use the `.tar.gz` archive instead of `.deb` or `.rpm`, install the minimal runtime packages for your distribution first.
+On other Linux x86_64 systems, you can install from the `.tar.gz` archive into `~/.local` without `sudo`.
+Even CLI commands such as `openroad -version` require the 22 runtime X11/XCB, D-Bus, Fontconfig, and xkbcommon shared libraries on the host.
+Install the minimal runtime packages for your distribution first.
 
 On Debian and Ubuntu:
 
@@ -246,7 +291,19 @@ sudo dnf install -y \
   dbus-libs fontconfig libxkbcommon libxkbcommon-x11
 ```
 
-Check the installation:
+Then extract the `.tar.gz` archive into `~/.local` and add `$HOME/.local/bin` to `PATH`:
+
+```shell
+mkdir -p ~/.local
+tar --no-overwrite-dir --strip-components=1 -xzf openroad-<version>-linux-x86_64.tar.gz -C ~/.local
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.profile` to make `openroad` available in new shells without `sudo`.
+
+### Check the installation
+
+If you installed in `~/.local`, make sure `$HOME/.local/bin` is on `PATH` first (run `export PATH="$HOME/.local/bin:$PATH"`, or add it to `~/.bashrc` and open a new terminal):
 
 ```shell
 openroad -version
@@ -287,17 +344,15 @@ Start a clean `ubuntu:26.04` container in interactive mode:
 docker run -it ubuntu:26.04
 ```
 
-Inside the container (running as `root`, so `sudo` is not needed), fetch the latest release tag from [GitHub Releases](https://github.com/The-OpenROAD-Project/OpenROAD/releases), download and verify the `.deb` package, and install it:
+Inside the container (running as `root`, so `sudo` is not needed), install the newest release:
 
 ```shell
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates
-VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=1" | grep -oE '"tag_name": *"[^"]+"' | cut -d'"' -f4 | sed -n '1p')
-curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/openroad_${VERSION}_amd64.deb"
-curl -fsSLO "https://github.com/The-OpenROAD-Project/OpenROAD/releases/download/${VERSION}/SHA256SUMS"
-sha256sum -c --ignore-missing SHA256SUMS
-DEBIAN_FRONTEND=noninteractive apt-get install -y "./openroad_${VERSION}_amd64.deb"
+curl -fsSL https://packages.openroad.tools/install.sh -o install.sh
+bash install.sh --yes
 openroad -version
 ```
 
-Set `VERSION=<tag>` instead to pin a specific release.
+Rocky Linux images already include `curl` and CA certificates, so skip the two `apt-get` lines on Rocky Linux.
+Add `--version <tag>` (for example, `bash install.sh --version 26Q4-4713-gc17e13f496 --yes`) to pin a specific release.

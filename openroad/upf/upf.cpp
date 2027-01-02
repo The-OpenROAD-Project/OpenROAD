@@ -505,6 +505,10 @@ static bool instantiate_logic_ports(utl::Logger* logger, odb::dbBlock* block)
                    port->getName());
       success = false;
     }
+    // The port is on the hierarchical net of its net in the top module.
+    if (success && block->getDb()->hasHierarchy()) {
+      odb::dbModNet::create(block->getTopModule(), net);
+    }
     if (success && !odb::dbBTerm::create(net, port->getName())) {
       logger->warn(utl::UPF,
                    45,

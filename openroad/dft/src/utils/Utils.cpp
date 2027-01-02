@@ -14,6 +14,7 @@
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
+#include "odb/dbObject.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -440,6 +441,16 @@ odb::Point GetITermLocation(odb::dbITerm* iterm, odb::dbInst* inst)
     }
   }
   return inst->getOrigin();
+}
+
+void ConnectInHierarchy(odb::dbNet* net,
+                        odb::dbObject* driver,
+                        odb::dbObject* load)
+{
+  if (!net->getDb()->hasHierarchy()) {
+    return;
+  }
+  net->hierarchicalConnect(driver, load, net->getConstName());
 }
 
 odb::dbBTerm* CreateNewPort(odb::dbBlock* block,

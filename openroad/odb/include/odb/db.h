@@ -2730,6 +2730,8 @@ class dbNet : public dbObject
   /// - connection_name, when given, names the hierarchical nets and ports
   ///   that are created.  They are named "net" otherwise.
   /// - A design without hierarchy gets the flat connection only.
+  /// - Two pins of one module join the hierarchical net that either is on.
+  ///   When neither is on one, their flat net gets one in that module.
   /// - Ports left without a use inside their module are removed from the
   ///   module instances above the two pins.
   /// - A load that is on another net is not moved off it: the two nets are

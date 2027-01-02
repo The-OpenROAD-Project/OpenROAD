@@ -15,6 +15,7 @@ COMPULSORY_TESTS = [
     "isolation_location",
     "isolation_nested",
     "isolation_select",
+    "logic_port_hier",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS
