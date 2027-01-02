@@ -1241,6 +1241,28 @@ std::string Resynthesis::formatGateNetwork(
   return text;
 }
 
+std::unordered_set<sta::Instance*> Resynthesis::stayingGates(
+    const std::vector<odb::dbInst*>& cone,
+    const GateNetwork& net)
+{
+  std::unordered_set<const sta::Pin*> replaced;
+  for (const GateNode& node : net.nodes) {
+    replaced.insert(node.driver_pin);
+  }
+
+  std::unordered_set<sta::Instance*> staying;
+  for (odb::dbInst* inst : cone) {
+    for (odb::dbITerm* output : inst->getITerms()) {
+      if (isSignalOutput(output)
+          && !replaced.contains(db_network_->dbToSta(output))) {
+        staying.insert(db_network_->dbToSta(inst));
+        break;
+      }
+    }
+  }
+  return staying;
+}
+
 void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
                               const std::vector<const sta::Pin*>& leaves,
                               const std::vector<odb::dbInst*>& cone,
@@ -1268,8 +1290,13 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
 
     {
       utl::DebugScopedTimer timer(stats_.t_cut_timing);
-      populateCutTiming(
-          db_network_, sta_, problem, root_nets, leaf_nets, cone_set);
+      populateCutTiming(db_network_,
+                        sta_,
+                        problem,
+                        root_nets,
+                        leaf_nets,
+                        cone_set,
+                        stayingGates(cone, orig_net));
     }
   }
 
@@ -1300,6 +1327,13 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
   {
     utl::DebugScopedTimer timer(stats_.t_slack);
     slack = networkSlack(logger_, problem, orig_net, corner_, fixed_slew_);
+  }
+
+  // A gate that stays goes on loading an output that it reads.  `orig_net`
+  // holds the gate as a node, which is that load; a candidate does not, so
+  // from here on the load is part of the output's.
+  for (int i = 0; i < problem.numOutputs(); i++) {
+    problem.output(i).external_load += problem.output(i).staying_load;
   }
 
   GateNetwork cand;

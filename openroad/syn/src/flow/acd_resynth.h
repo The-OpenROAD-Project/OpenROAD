@@ -165,6 +165,12 @@ class Resynthesis : public sta::dbStaState
   std::string formatGateNetwork(const GateNetwork& net,
                                 const std::vector<const sta::Pin*>& leaves);
 
+  // The gates of `cone` that stay when it is replaced: those with an output
+  // that is not a node of `net`.
+  std::unordered_set<sta::Instance*> stayingGates(
+      const std::vector<odb::dbInst*>& cone,
+      const GateNetwork& net);
+
   void evaluateCut(const std::vector<const sta::Pin*>& roots,
                    const std::vector<const sta::Pin*>& leaves,
                    const std::vector<odb::dbInst*>& cone,
