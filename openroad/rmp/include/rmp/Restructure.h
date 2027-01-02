@@ -113,7 +113,8 @@ class Restructure
  private:
   void deleteComponents();
   void getBlob(unsigned max_depth);
-  void runABC();
+  // Replaces insts with the best of the netlists that ABC makes of them.
+  void runABC(const odb::PtrSet<odb::dbInst>& insts);
   void postABC(float worst_slack);
   bool writeAbcScript(const std::string& file_name);
   void writeOptCommands(std::ofstream& script);

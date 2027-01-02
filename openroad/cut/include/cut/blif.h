@@ -27,6 +27,7 @@ class Pin;
 
 namespace cut {
 
+struct BlifInsertion;
 struct BlifNetlist;
 struct Gate;
 
@@ -40,9 +41,12 @@ class Blif
        const std::string& const1_cell,
        const std::string& const1_cell_port,
        int call_id);
-  void setReplaceableInstances(odb::PtrSet<odb::dbInst>& insts);
+  void setReplaceableInstances(const odb::PtrSet<odb::dbInst>& insts);
   void addReplaceableInstance(odb::dbInst* inst);
   bool writeBlif(const char* file_name, bool write_arrival_requireds = false);
+  // Replaces the replaceable instances with the gates of the blif.  With
+  // hierarchy those instances are in one module, and the gates and the nets
+  // between them are made in that module.
   bool readBlif(const char* file_name, odb::dbBlock* block);
   bool inspectBlif(const char* file_name, int& num_instances);
   float getRequiredTime(sta::Pin* term, bool is_rise);
@@ -67,18 +71,23 @@ class Blif
                     const BlifNetlist& netlist,
                     bool write_arrival_requireds) const;
   // Creates the instance for one parsed gate and connects it.
-  void insertGate(const Gate& gate,
-                  odb::dbBlock* block,
-                  std::map<std::string, int>& inst_ids);
+  void insertGate(const Gate& gate, BlifInsertion& insertion);
   // Inserts the tie cell for a parsed _const0_/_const1_ gate.
-  void insertTieCell(const Gate& gate,
-                     odb::dbBlock* block,
-                     std::map<std::string, int>& inst_ids);
+  void insertTieCell(const Gate& gate, BlifInsertion& insertion);
+  // Connects a pin of a new instance to net, and to the hierarchical net that
+  // net has in the module of the insertion.
+  void connect(odb::dbITerm* iterm,
+               odb::dbNet* net,
+               const BlifInsertion& insertion) const;
+  // Returns a new instance of master, or null.  inst_name is set to its name,
+  // or to the name that could not be made.
+  odb::dbInst* makeInst(odb::dbMaster* master,
+                        BlifInsertion& insertion,
+                        std::string& inst_name) const;
   std::string uniqueInstName(const std::string& master_name,
-                             odb::dbBlock* block,
-                             std::map<std::string, int>& inst_ids) const;
+                             BlifInsertion& insertion) const;
   odb::dbNet* findOrCreateNet(const std::string& net_name,
-                              odb::dbBlock* block) const;
+                              BlifInsertion& insertion) const;
 
   odb::PtrSet<odb::dbInst> instances_to_optimize_;
   utl::Logger* logger_;
