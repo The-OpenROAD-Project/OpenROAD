@@ -15,7 +15,8 @@ FlexDRFlow::State FlexDRFlow::determineNextFlow(const FlowContext& context)
       || context.args.ripupMode == RipUpMode::INCR || fixing_max_spacing_) {
     current_state_ = State::OPTIMIZATION;
   } else {
-    if (last_iteration_effective_ || isArgsChanged(context)) {
+    if (current_state_ == State::OPTIMIZATION || last_iteration_effective_
+        || isArgsChanged(context)) {
       current_state_ = State::GUIDES;
     } else if (current_state_ == State::GUIDES) {
       current_state_ = State::STUBBORN;
